@@ -244,6 +244,22 @@ class Settings(BaseSettings):
     # Give up scraping a single order's buyer name after this many page loads.
     fba_scraper_max_attempts_per_order: int = 2
 
+    # Order List processor (app/modules/orders/order_list)
+    # Credential/token JSONs live on a mounted volume (never baked into the image).
+    order_list_credentials_file: str = "/data/order-list/credentials.json"
+    order_list_drive_token_file: str = "/data/order-list/drive_token.json"
+    order_list_synology_config_file: str = "/data/order-list/synology_config.json"
+    order_list_target_spreadsheet_id: str = "1ISYHpBmZdrtc1zLGb1p_7QEXsOvvYzEnD-Cn7p22gv0"
+    order_list_lookup_spreadsheet_id: str = "1Jx7zUukTs37q56JFe4yaOFhoskkarOtqyfAORxrkRd4"
+    order_list_lookup_gid: int = 865143686
+    order_list_fulfilled_sheet_id: str = "1fM9t4iw_6UeGfNbKZaKA7puEFfWqOiNtITGDVSgApCE"
+    order_list_fulfilled_gid: int = 719315456
+    order_list_manual_overrides_sheet_name: str = "Manual_Overrides"
+    order_list_daily_sheet_date_format: str = "%m_%d_%Y"
+    order_list_drive_folder_id: str = "1u5Iohcf4nD_Pdc95aBKNI-a8UXNRgybn"
+    order_list_manuals_drive_folder_id: str = "1IpviUG3BmKDzZcnffJvqpO66fsi0kOZi"
+    order_list_unmatched_folder_name: str = "_Unmatched"
+
     @model_validator(mode="after")
     def _apply_dev_overrides(self) -> "Settings":
         """

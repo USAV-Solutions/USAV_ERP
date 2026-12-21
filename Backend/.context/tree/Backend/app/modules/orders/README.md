@@ -1,7 +1,7 @@
 # Backend\app\modules\orders
 
 ## What This Folder Does
-Sales orders domain: ingestion/import, listing-centric matching, filtering, customer CSV upsert, order sync state, the split between self-fulfilled orders vs Amazon FBA orders, and **Photo Station package verification workflow** including end-of-day box counting.
+Sales orders domain: ingestion/import, listing-centric matching, filtering, customer CSV upsert, order sync state, the split between self-fulfilled orders vs Amazon FBA orders, **Photo Station package verification workflow** including end-of-day box counting, and the integrated **Order List processor** (`order_list/`) for daily Google Sheet generation, Google Drive order folders, PDF packing slip/label splitting with OCR + QR manual stamping, and fulfilled-order archiving.
 
 ## Typical Contents
 - Python modules, schemas, or support assets scoped to this domain.
@@ -55,12 +55,14 @@ Sales orders domain: ingestion/import, listing-centric matching, filtering, cust
 - `AMAZON_FBA_CSV` customer handling now treats `buyer-id` as the stable identity key (fallback: marketplace-email local part), stores it on `Customer.amazon_buyer_id`, and keeps `buyer-name` as the local human-readable customer name. Matching now prefers `amazon_buyer_id` before email/name fallbacks.
 - Standard API / ShipStation CSV imports create new orders as `SELF_FULFILLED`; if an existing Amazon order was previously upgraded by FBA CSV import, later API syncs must not downgrade it back.
 - **Synology NAS Diagnostic Cache & SID Session Caching:** `POST /orders/photo-station/diagnose-nas-file` uses a 120-second in-memory result cache (`nas_file_diag_cache`). `POST /orders/photo-station/clear-cache` purges the diagnostic cache. `synology.py` caches the DSM session `_sid` token for 10 minutes and uses a 3-attempt retry loop to prevent QuickConnect SSL handshake throttling (`SSLEOFError`) during bulk photo streaming.
+- **Order List Processor (`order_list/`):** Mounted at `/api/v1/orders/order-list/{status,upload,split-documents,refresh-manuals,transfer-fulfilled}`. Configured via `ORDER_LIST_*` env vars in `app/core/config.py` and `.env`. Expects Google credentials (`credentials.json`, `drive_token.json`, and optional `synology_config.json`) in `/data/order-list/` inside Docker (mounted from `./Backend/secrets/order_list`, which is gitignored) with automatic local-dev fallback to `Backend/secrets/order_list/`. Requires `tesseract-ocr`, `tesseract-ocr-eng`, and `fonts-dejavu-core` in `Backend/Dockerfile`. Heavy synchronous OCR/PDF/Drive work runs inside `asyncio.to_thread` so uvicorn's event loop is not blocked.
 
 ## Recent Behavior Change: Platform Listing mappings
 - The `_learn_listing` flow allows multiple listings per `variant_id` on the same platform as long as `external_ref_id` is unique.
 
 ## Child Folders
 - `schemas/`
+- `order_list/`
 
 ## Agent Navigation Hint
 - Read this file first.
