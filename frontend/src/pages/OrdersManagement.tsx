@@ -78,6 +78,7 @@ import type {
 } from '../types/orders'
 
 import OrderImportButton from '../components/orders/OrderImportButton'
+import OrderListPanel from '../components/orders/OrderListPanel'
 import OrderItemsPanel from '../components/orders/OrderItemsPanel'
 import OrderSummaryCards from '../components/common/OrderSummaryCards'
 import { useAuth } from '../hooks/useAuth'
@@ -176,8 +177,10 @@ export default function OrdersManagement() {
   const queryClient = useQueryClient()
   const { hasRole } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
-  const orderView = searchParams.get('view') === 'fba' ? 'fba' : 'self'
-  const fulfillmentChannel = VIEW_TO_CHANNEL[orderView]
+  const rawView = searchParams.get('view')
+  const orderView: 'self' | 'fba' | 'order_list' =
+    rawView === 'fba' ? 'fba' : rawView === 'order_list' ? 'order_list' : 'self'
+  const fulfillmentChannel = VIEW_TO_CHANNEL[orderView === 'fba' ? 'fba' : 'self']
 
   // Pagination
   const [page, setPage] = useState(0)
@@ -733,7 +736,7 @@ export default function OrdersManagement() {
     trackingUploadMutation.reset()
   }
 
-  const handleViewChange = (nextView: 'self' | 'fba') => {
+  const handleViewChange = (nextView: 'self' | 'fba' | 'order_list') => {
     if (nextView === orderView) {
       return
     }
@@ -933,8 +936,15 @@ export default function OrdersManagement() {
             >
               FBA
             </Button>
+            <Button
+              variant={orderView === 'order_list' ? 'contained' : 'outlined'}
+              onClick={() => handleViewChange('order_list')}
+            >
+              Order List
+            </Button>
           </Stack>
         </Stack>
+        {orderView !== 'order_list' && (
         <Stack direction="row" spacing={1}>
           <Tooltip title="Refresh">
             <IconButton
@@ -1039,8 +1049,13 @@ export default function OrdersManagement() {
             </>
           )}
         </Stack>
+        )}
       </Box>
 
+      {orderView === 'order_list' ? (
+        <OrderListPanel />
+      ) : (
+        <>
       <OrderSummaryCards
         totalOrders={orderSummary?.totalOrders ?? ordersData?.total ?? 0}
         unmatchedOrders={orderSummary?.unmatchedOrders ?? 0}
@@ -2342,6 +2357,8 @@ export default function OrdersManagement() {
           />
         </Stack>
       </HoldActionPromptDialog>
+        </>
+      )}
     </Box>
   )
 }

@@ -39,6 +39,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     xvfb \
     xauth \
+    tesseract-ocr \
+    tesseract-ocr-eng \
+    fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
     && addgroup --system --gid 1001 appgroup \
     && adduser --system --uid 1001 --gid 1001 --home /home/appuser appuser \
@@ -66,7 +69,7 @@ RUN playwright install-deps chromium \
 # A fresh named volume inherits this ownership from the image, so appuser can
 # write the profile. The profile itself is NEVER baked in — it arrives via the
 # mounted volume (see Docs/FBA_Import_Handoff.md).
-RUN mkdir -p /data/fba-profile && chown -R appuser:appgroup /data
+RUN mkdir -p /data/fba-profile /data/order-list && chown -R appuser:appgroup /data
 
 # Copy application code
 COPY --chown=appuser:appgroup . .
