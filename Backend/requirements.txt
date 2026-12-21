@@ -60,8 +60,8 @@ playwright==1.55.0
 playwright-stealth==2.0.0
 pyvirtualdisplay==3.0
 # Order List processor (app/modules/orders/order_list)
-google-api-python-client==2.149.0
-google-auth==2.35.0
+google-api-python-client>=2.149.0
+google-auth>=2.35.0
 pymupdf==1.24.10
 pytesseract==0.3.13
 Pillow==10.4.0
