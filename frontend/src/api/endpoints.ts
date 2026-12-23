@@ -145,6 +145,13 @@ export const ORDERS = {
 
   // Physical Barcode Scans
   SCANS: '/orders/scans',
+
+  // Order List Processor (Google Sheets / Drive / PDF Split)
+  ORDER_LIST_STATUS: '/orders/order-list/status',
+  ORDER_LIST_UPLOAD: '/orders/order-list/upload',
+  ORDER_LIST_SPLIT_DOCUMENTS: '/orders/order-list/split-documents',
+  ORDER_LIST_REFRESH_MANUALS: '/orders/order-list/refresh-manuals',
+  ORDER_LIST_TRANSFER_FULFILLED: '/orders/order-list/transfer-fulfilled',
 }
 
 // Tracking status scraper (parcelsapp.com) – Backend app/modules/tracking

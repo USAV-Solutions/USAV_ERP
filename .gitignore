@@ -118,3 +118,6 @@ misc/Ebay_Listing/*
 
 # Excel generated templates
 *.xlsx
+
+# Order List / local runtime secret JSONs (mounted into /data/order-list)
+Backend/secrets/
