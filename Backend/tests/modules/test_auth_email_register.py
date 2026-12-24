@@ -66,6 +66,7 @@ async def test_register_with_email_creates_pending_user_and_optional_imap_accoun
 
     # Avoid hashing latency in unit test
     monkeypatch.setattr("app.modules.auth.routes.get_password_hash", lambda p: f"hashed:{p}")
+    monkeypatch.setattr("app.modules.auth.routes._notify_admin_of_registration", AsyncMock())
 
     # Department lookup returns None
     dept_res = MagicMock()
@@ -94,7 +95,7 @@ async def test_register_with_email_creates_pending_user_and_optional_imap_accoun
     assert created_mail.imap_password_enc != "abcd efgh ijkl mnop"
 
     assert any(isinstance(o, DomainEvent) and o.event_type == "auth.registration_pending" for o in added)
-    assert any(isinstance(o, TaskItem) and o.action_url == "/admin/users" for o in added)
+    assert any(isinstance(o, TaskItem) and str(o.action_url).startswith("/admin/users?editUser=") for o in added)
 
 
 def test_secret_encryption_roundtrip_and_legacy_fallback():
@@ -138,3 +139,56 @@ async def test_get_current_user_enforces_session_epoch(monkeypatch):
     monkeypatch.setattr("app.api.deps.decode_access_token", lambda _: {"sub": "2", "se": 2})
     resolved = await get_current_user("fresh-token", db)
     assert resolved is active_user
+
+
+@pytest.mark.asyncio
+async def test_get_current_user_enforces_per_user_session_epoch(monkeypatch):
+    from fastapi import HTTPException
+    from app.api.deps import get_current_user
+
+    db = AsyncMock()
+    active_user = SimpleNamespace(id=5, username="alice", is_active=True, organization_id=1)
+    user_res = MagicMock()
+    user_res.scalar_one_or_none.return_value = active_user
+    db.execute.return_value = user_res
+
+    monkeypatch.setattr("app.api.deps.get_org_session_epoch", AsyncMock(return_value=1))
+    monkeypatch.setattr("app.api.deps.get_user_session_epoch", AsyncMock(return_value=3))
+
+    monkeypatch.setattr("app.api.deps.decode_access_token", lambda _: {"sub": "5", "se": 1, "use": 2})
+    with pytest.raises(HTTPException) as exc:
+        await get_current_user("stale-user-token", db)
+    assert exc.value.status_code == 401
+
+    monkeypatch.setattr("app.api.deps.decode_access_token", lambda _: {"sub": "5", "se": 1, "use": 3})
+    assert await get_current_user("valid-user-token", db) is active_user
+
+
+@pytest.mark.asyncio
+async def test_notify_admin_of_registration_creates_orbit_mail_focus_prompt(monkeypatch):
+    from app.models.orbit_core import EmailMessage
+    from app.modules.auth.routes import _notify_admin_of_registration
+
+    added = []
+    db = AsyncMock()
+    db.add = MagicMock(side_effect=added.append)
+    db.flush = AsyncMock()
+
+    admin = SimpleNamespace(id=2, username="admin", email="usav.hongquang@gmail.com")
+    admin_res = MagicMock()
+    admin_scalars = MagicMock()
+    admin_scalars.first.return_value = admin
+    admin_res.scalars.return_value = admin_scalars
+
+    sys_acct_res = MagicMock()
+    sys_acct_res.scalar_one_or_none.return_value = SimpleNamespace(id=77)
+    db.execute.side_effect = [admin_res, sys_acct_res]
+
+    new_user = SimpleNamespace(id=12, full_name="Alice Ops", email="alice@usavsolutions.com", role=UserRole.WAREHOUSE_OP)
+    await _notify_admin_of_registration(db, 1, new_user, dept_name="Warehouse")
+
+    mail_msgs = [o for o in added if isinstance(o, EmailMessage)]
+    assert len(mail_msgs) == 1
+    assert mail_msgs[0].triage_bucket == "FOCUS"
+    assert "/admin/users?editUser=12" in mail_msgs[0].body_preview
+    assert mail_msgs[0].suggested_task_json["action_url"] == "/admin/users?editUser=12"

@@ -2,7 +2,7 @@
 
 ## What This Folder Does
 Orbit Stage 1 workspace APIs and background scheduler:
-- Role-customizable Dashboard widget layouts (`User -> Role -> System` fallback) and browser-like persisted workspace tab sessions.
+- Role-customizable Dashboard widget layouts with **AI Role Defaults**, built-in presets, multi-layout switching (`/dashboard/layout/select`, `DELETE /dashboard/layout/{id}`), natural-language AI layout generation (`/dashboard/layout/ai-generate`), and browser-like persisted workspace tab sessions.
 - Cross-module Dashboard summary (`orbit-summary`) aggregating Task Calendar, unmatched orders, delayed POs, connector modes, and recent `DomainEvent` items.
 - Plug-and-play `IntegrationConnector` Hub (`MANUAL | SHEET_IMPORT | API_PULL | WEBHOOK`) and Universal CSV/Sheet Bridge (`import_jobs`).
 - Time-of-day scheduled `AutomationRule` engine (`scheduler.py`) with dual-mode execution (Non-API watch-folder/sheet/task reminder today, auto-upgrading to `API_AUTO` live sync once the linked connector switches to API mode).

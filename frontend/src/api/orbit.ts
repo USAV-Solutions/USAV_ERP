@@ -12,12 +12,26 @@ export interface DashboardWidgetItem {
   config: Record<string, unknown>
 }
 
+export interface SavedDashboardLayoutSummary {
+  id?: number | null
+  preset_key?: string | null
+  name: string
+  kind: 'ROLE_AI_DEFAULT' | 'AI' | 'CUSTOM' | 'PRESET'
+  description?: string | null
+  is_active: boolean
+  widgets: DashboardWidgetItem[]
+}
+
 export interface DashboardLayoutResponse {
   source: 'USER' | 'ROLE' | 'SYSTEM'
   name: string
+  active_layout_id?: number | null
+  active_preset_key?: string | null
+  active_kind: string
   widgets: DashboardWidgetItem[]
   available_widget_ids: string[]
   can_save_role_default: boolean
+  saved_layouts: SavedDashboardLayoutSummary[]
 }
 
 export interface WorkspaceTabItem {
@@ -66,8 +80,37 @@ export async function saveDashboardLayout(payload: {
   name?: string
   widgets: DashboardWidgetItem[]
   save_as_role_default?: boolean
+  layout_id?: number | null
+  create_new?: boolean
+  kind?: 'AI' | 'CUSTOM'
 }): Promise<DashboardLayoutResponse> {
   const { data } = await apiClient.put<DashboardLayoutResponse>('/dashboard/layout', payload)
+  return data
+}
+
+export async function selectDashboardLayout(payload: {
+  layout_id?: number | null
+  preset_key?: string | null
+}): Promise<DashboardLayoutResponse> {
+  const { data } = await apiClient.post<DashboardLayoutResponse>('/dashboard/layout/select', payload)
+  return data
+}
+
+export async function deleteDashboardLayout(layoutId: number): Promise<void> {
+  await apiClient.delete(`/dashboard/layout/${layoutId}`)
+}
+
+export async function generateAiDashboardLayout(payload: {
+  prompt: string
+  save_immediately?: boolean
+}): Promise<{
+  name: string
+  description: string
+  widgets: DashboardWidgetItem[]
+  parser_used: string
+  saved_layout?: DashboardLayoutResponse | null
+}> {
+  const { data } = await apiClient.post('/dashboard/layout/ai-generate', payload)
   return data
 }
 

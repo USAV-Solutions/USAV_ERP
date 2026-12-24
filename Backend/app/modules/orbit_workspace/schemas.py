@@ -17,18 +17,53 @@ class DashboardWidgetItem(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
+class SavedDashboardLayoutSummary(BaseModel):
+    id: Optional[int] = None
+    preset_key: Optional[str] = None
+    name: str
+    kind: Literal["ROLE_AI_DEFAULT", "AI", "CUSTOM", "PRESET"] = "CUSTOM"
+    description: Optional[str] = None
+    is_active: bool = False
+    widgets: list[DashboardWidgetItem] = Field(default_factory=list)
+
+
 class DashboardLayoutResponse(BaseModel):
     source: Literal["USER", "ROLE", "SYSTEM"]
     name: str
+    active_layout_id: Optional[int] = None
+    active_preset_key: Optional[str] = None
+    active_kind: str = "ROLE_AI_DEFAULT"
     widgets: list[DashboardWidgetItem]
     available_widget_ids: list[str]
     can_save_role_default: bool = False
+    saved_layouts: list[SavedDashboardLayoutSummary] = Field(default_factory=list)
 
 
 class DashboardLayoutSaveRequest(BaseModel):
     name: str = "Default"
     widgets: list[DashboardWidgetItem]
     save_as_role_default: bool = False
+    layout_id: Optional[int] = None
+    create_new: bool = False
+    kind: Literal["AI", "CUSTOM"] = "CUSTOM"
+
+
+class DashboardLayoutSelectRequest(BaseModel):
+    layout_id: Optional[int] = None
+    preset_key: Optional[str] = None
+
+
+class AiDashboardLayoutRequest(BaseModel):
+    prompt: str = Field(..., min_length=3, max_length=600)
+    save_immediately: bool = True
+
+
+class AiDashboardLayoutResponse(BaseModel):
+    name: str
+    description: str
+    widgets: list[DashboardWidgetItem]
+    parser_used: str = "deterministic"
+    saved_layout: Optional[DashboardLayoutResponse] = None
 
 
 class WorkspaceTabItem(BaseModel):

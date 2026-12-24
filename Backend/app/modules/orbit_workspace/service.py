@@ -1,10 +1,13 @@
 """Service layer for Orbit Stage 1: connectors, dashboard layouts, cross-module summary."""
 from datetime import date, datetime, timedelta, timezone
+import json
+import re
 from typing import Any, Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models.orbit_core import (
     AutomationRule,
     DashboardLayout,
@@ -13,11 +16,12 @@ from app.models.orbit_core import (
     TaskItem,
 )
 from app.models.purchasing import PurchaseDeliverStatus, PurchaseOrder
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.modules.orbit_workspace.schemas import (
     DashboardWidgetItem,
     DomainEventOut,
     OrbitCrossModuleSummary,
+    SavedDashboardLayoutSummary,
 )
 from app.modules.orders.models import OrderItem, OrderItemStatus
 
@@ -173,37 +177,343 @@ def default_widgets_for_permissions(permissions: set[str]) -> tuple[list[Dashboa
     return widgets, available
 
 
-async def resolve_dashboard_layout(
+def _build_widget_list(
+    specs: list[tuple[str, int, bool]],
+    available_set: set[str],
+) -> list[DashboardWidgetItem]:
+    items: list[DashboardWidgetItem] = []
+    seen: set[str] = set()
+    order = 0
+    for wid, col_span, visible in specs:
+        if wid in available_set and wid not in seen:
+            items.append(DashboardWidgetItem(widget_id=wid, visible=visible, col_span=col_span, order=order))
+            seen.add(wid)
+            order += 1
+    for wid, _, col_span in SYSTEM_WIDGETS:
+        if wid in available_set and wid not in seen:
+            items.append(DashboardWidgetItem(widget_id=wid, visible=False, col_span=col_span, order=order))
+            seen.add(wid)
+            order += 1
+    return items
+
+
+def role_ai_default_layout(user: User, permissions: set[str]) -> SavedDashboardLayoutSummary:
+    """AI-tailored default dashboard preset chosen automatically by user role."""
+    _, available_ids = default_widgets_for_permissions(permissions)
+    avail = set(available_ids)
+    role_val = user.role.value if isinstance(user.role, UserRole) else str(user.role)
+
+    if role_val == "SALES_REP":
+        name = "AI Default — Sales & Revenue"
+        desc = "Prioritizes revenue KPIs, best-selling SKUs, and platform performance."
+        specs = [
+            ("best_selling_analytics", 12, True),
+            ("orbit_quick_modules", 12, True),
+            ("task_calendar_today", 6, True),
+            ("automation_pulse", 6, True),
+            ("delayed_po_alerts", 12, False),
+        ]
+    elif role_val in ("WAREHOUSE_OP", "PACKER"):
+        name = "AI Default — Floor Operations"
+        desc = "Focused on today's tasks, delayed POs, and quick floor module shortcuts."
+        specs = [
+            ("task_calendar_today", 6, True),
+            ("delayed_po_alerts", 6, True),
+            ("orbit_quick_modules", 12, True),
+            ("automation_pulse", 12, True),
+            ("best_selling_analytics", 12, False),
+        ]
+    elif role_val == "ACCOUNTANT":
+        name = "AI Default — Finance & Margins"
+        desc = "Highlights gross margin analytics, returns, and pending tasks."
+        specs = [
+            ("best_selling_analytics", 12, True),
+            ("task_calendar_today", 12, True),
+            ("orbit_quick_modules", 12, False),
+            ("automation_pulse", 6, False),
+            ("delayed_po_alerts", 12, False),
+        ]
+    else:
+        name = "AI Default — Executive"
+        desc = "Full cross-module view for Administrators and leadership."
+        specs = [
+            ("orbit_quick_modules", 12, True),
+            ("task_calendar_today", 6, True),
+            ("automation_pulse", 6, True),
+            ("delayed_po_alerts", 12, True),
+            ("best_selling_analytics", 12, True),
+        ]
+
+    return SavedDashboardLayoutSummary(
+        id=None,
+        preset_key="role_ai_default",
+        name=name,
+        kind="ROLE_AI_DEFAULT",
+        description=desc,
+        is_active=False,
+        widgets=_build_widget_list(specs, avail),
+    )
+
+
+def list_builtin_dashboard_presets(user: User, permissions: set[str]) -> list[SavedDashboardLayoutSummary]:
+    """Return built-in AI layout presets filtered by user's live permissions."""
+    _, available_ids = default_widgets_for_permissions(permissions)
+    avail = set(available_ids)
+    role_default = role_ai_default_layout(user, permissions)
+
+    presets = [
+        role_default,
+        SavedDashboardLayoutSummary(
+            id=None,
+            preset_key="ai_ops_purchasing",
+            name="Operations & Purchasing Focus",
+            kind="PRESET",
+            description="Delayed PO alerts, tasks, and automation pulse front and center.",
+            widgets=_build_widget_list(
+                [
+                    ("delayed_po_alerts", 12, True),
+                    ("task_calendar_today", 6, True),
+                    ("automation_pulse", 6, True),
+                    ("orbit_quick_modules", 12, True),
+                    ("best_selling_analytics", 12, False),
+                ],
+                avail,
+            ),
+        ),
+        SavedDashboardLayoutSummary(
+            id=None,
+            preset_key="ai_sales_analytics",
+            name="Sales & Revenue Focus",
+            kind="PRESET",
+            description="Clean view centered on revenue, margins, and top-selling SKUs.",
+            widgets=_build_widget_list(
+                [
+                    ("best_selling_analytics", 12, True),
+                    ("orbit_quick_modules", 12, True),
+                    ("task_calendar_today", 6, False),
+                    ("automation_pulse", 6, False),
+                    ("delayed_po_alerts", 12, False),
+                ],
+                avail,
+            ),
+        ),
+        SavedDashboardLayoutSummary(
+            id=None,
+            preset_key="ai_minimal_focus",
+            name="Minimal Daily Focus",
+            kind="PRESET",
+            description="Distraction-free daily queue with tasks and live events only.",
+            widgets=_build_widget_list(
+                [
+                    ("task_calendar_today", 6, True),
+                    ("automation_pulse", 6, True),
+                    ("orbit_quick_modules", 12, False),
+                    ("delayed_po_alerts", 12, False),
+                    ("best_selling_analytics", 12, False),
+                ],
+                avail,
+            ),
+        ),
+    ]
+    return presets
+
+
+def _detect_saved_layout_kind(raw_items: list[dict[str, Any]], name: str) -> str:
+    if raw_items and isinstance(raw_items[0], dict):
+        cfg = raw_items[0].get("config") or {}
+        if isinstance(cfg, dict) and cfg.get("_layout_kind") in ("AI", "CUSTOM"):
+            return str(cfg["_layout_kind"])
+    if "ai " in (name or "").lower() or name.startswith("AI:"):
+        return "AI"
+    return "CUSTOM"
+
+
+def generate_ai_dashboard_layout(
+    prompt: str,
+    permissions: set[str],
+) -> tuple[str, str, list[DashboardWidgetItem], str]:
+    """
+    Generate a tailored dashboard layout from natural language.
+    Uses a fast deterministic parser first and optionally enhances via Gemini if configured.
+    """
+    _, available_ids = default_widgets_for_permissions(permissions)
+    avail = set(available_ids)
+    lower = prompt.lower()
+
+    include_sales = any(k in lower for k in ("sales", "revenue", "profit", "margin", "best selling", "sku", "analytics"))
+    include_po = any(k in lower for k in ("po", "purchasing", "delayed", "vendor", "receiving", "alert"))
+    include_tasks = any(k in lower for k in ("task", "calendar", "todo", "reminder", "daily"))
+    include_pulse = any(k in lower for k in ("automation", "event", "pulse", "connector", "api", "rule"))
+    include_nav = any(k in lower for k in ("module", "quick", "navigation", "launcher", "shortcut"))
+
+    hide_sales = any(k in lower for k in ("hide sales", "no sales", "without sales", "hide best", "hide table", "minimal", "compact", "clean"))
+    hide_po = any(k in lower for k in ("hide po", "no po", "hide purchasing"))
+    hide_pulse = any(k in lower for k in ("hide event", "hide automation", "no pulse"))
+    hide_nav = any(k in lower for k in ("hide module", "no module", "minimal", "compact"))
+
+    # If user didn't mention any specific focus, keep a balanced set
+    explicit_any = include_sales or include_po or include_tasks or include_pulse or include_nav
+    if not explicit_any:
+        include_tasks = True
+        include_pulse = True
+        include_nav = True
+        include_po = True
+        include_sales = not hide_sales
+
+    if hide_sales:
+        include_sales = False
+    if hide_po:
+        include_po = False
+    if hide_pulse:
+        include_pulse = False
+    if hide_nav:
+        include_nav = False
+
+    ordered: list[tuple[str, int, bool]] = []
+    if include_po:
+        ordered.append(("delayed_po_alerts", 12, True))
+    if include_tasks and include_pulse:
+        ordered.append(("task_calendar_today", 6, True))
+        ordered.append(("automation_pulse", 6, True))
+    elif include_tasks:
+        ordered.append(("task_calendar_today", 12, True))
+    elif include_pulse:
+        ordered.append(("automation_pulse", 12, True))
+    if include_nav:
+        ordered.append(("orbit_quick_modules", 12, True))
+    if include_sales:
+        ordered.append(("best_selling_analytics", 12, True))
+
+    if not ordered:
+        ordered.append(("task_calendar_today", 12, True))
+
+    # Build a crisp human-readable name
+    tags: list[str] = []
+    if include_po:
+        tags.append("POs")
+    if include_tasks:
+        tags.append("Tasks")
+    if include_sales:
+        tags.append("Sales")
+    if include_pulse:
+        tags.append("Pulse")
+    label = " + ".join(tags[:3]) if tags else "Custom"
+    name = f"AI: {label} Focus"
+    description = f"Created from prompt: \"{prompt.strip()[:120]}\""
+    parser_used = "deterministic"
+
+    widgets = _build_widget_list(ordered, avail)
+
+    if settings.gemini_api_key:
+        try:
+            from google import genai  # type: ignore
+
+            client = genai.Client(api_key=settings.gemini_api_key)
+            sys_prompt = (
+                "Return ONLY JSON with keys: name (max 48 chars), description (max 120 chars), "
+                "widgets (list of {widget_id, visible, col_span (6 or 12), order}). "
+                f"Allowed widget_ids: {sorted(avail)}. User request: {prompt}"
+            )
+            resp = client.models.generate_content(
+                model=settings.gemini_model_name or "gemini-2.5-flash",
+                contents=sys_prompt,
+            )
+            raw_text = (getattr(resp, "text", "") or "").strip()
+            m = re.search(r"\{.*\}", raw_text, re.DOTALL)
+            if m:
+                parsed = json.loads(m.group(0))
+                if parsed.get("name"):
+                    name = str(parsed["name"])[:60]
+                if parsed.get("description"):
+                    description = str(parsed["description"])[:160]
+                if isinstance(parsed.get("widgets"), list):
+                    valid: list[DashboardWidgetItem] = []
+                    seen: set[str] = set()
+                    for idx, item in enumerate(parsed["widgets"]):
+                        wid = item.get("widget_id")
+                        if wid in avail and wid not in seen:
+                            col = 6 if item.get("col_span") == 6 else 12
+                            valid.append(
+                                DashboardWidgetItem(
+                                    widget_id=wid,
+                                    visible=bool(item.get("visible", True)),
+                                    col_span=col,
+                                    order=idx,
+                                )
+                            )
+                            seen.add(wid)
+                    if valid:
+                        widgets = valid
+                        parser_used = "gemini"
+        except Exception:
+            pass
+
+    if widgets:
+        cfg = dict(widgets[0].config or {})
+        cfg["_layout_kind"] = "AI"
+        widgets[0].config = cfg
+
+    return name, description, widgets, parser_used
+
+
+async def resolve_dashboard_layout_bundle(
     db: AsyncSession,
     organization_id: int,
     user: User,
     permissions: set[str],
-) -> tuple[str, str, list[DashboardWidgetItem], list[str]]:
-    """
-    Resolve dashboard layout using fallback chain:
-    User personal layout -> Role default layout -> System fallback.
-    """
-    system_widgets, available_ids = default_widgets_for_permissions(permissions)
+) -> dict[str, Any]:
+    """Return active dashboard layout plus all selectable presets & saved layouts."""
+    _, available_ids = default_widgets_for_permissions(permissions)
     available_set = set(available_ids)
+    presets = list_builtin_dashboard_presets(user, permissions)
+    role_ai_default = presets[0]
 
-    # 1. User personal layout
-    user_layout = (
+    user_rows = (
         await db.execute(
             select(DashboardLayout)
             .where(
                 DashboardLayout.organization_id == organization_id,
                 DashboardLayout.user_id == user.id,
             )
-            .order_by(DashboardLayout.updated_at.desc())
+            .order_by(DashboardLayout.is_default.desc(), DashboardLayout.updated_at.desc())
         )
-    ).scalars().first()
-    if user_layout and user_layout.widgets_json:
-        filtered = _merge_saved_widgets(user_layout.widgets_json, system_widgets, available_set)
-        return "USER", user_layout.name, filtered, available_ids
+    ).scalars().all()
 
-    # 2. Role default layout
+    active_row = next((r for r in user_rows if r.is_default), None) or (user_rows[0] if user_rows else None)
+
+    saved_summaries: list[SavedDashboardLayoutSummary] = []
+    for p in presets:
+        saved_summaries.append(p.model_copy(update={"is_active": False}))
+    for row in user_rows:
+        merged = _merge_saved_widgets(row.widgets_json or [], role_ai_default.widgets, available_set)
+        saved_summaries.append(
+            SavedDashboardLayoutSummary(
+                id=row.id,
+                preset_key=None,
+                name=row.name,
+                kind=_detect_saved_layout_kind(row.widgets_json or [], row.name),  # type: ignore[arg-type]
+                description="Saved personal layout",
+                is_active=(active_row is not None and row.id == active_row.id),
+                widgets=merged,
+            )
+        )
+
+    if active_row and active_row.widgets_json:
+        merged = _merge_saved_widgets(active_row.widgets_json, role_ai_default.widgets, available_set)
+        return {
+            "source": "USER",
+            "name": active_row.name,
+            "active_layout_id": active_row.id,
+            "active_preset_key": None,
+            "active_kind": _detect_saved_layout_kind(active_row.widgets_json, active_row.name),
+            "widgets": merged,
+            "available_widget_ids": available_ids,
+            "saved_layouts": saved_summaries,
+        }
+
+    # Check org role default layout if no personal layout is active
     if user.custom_role_id is not None:
-        role_layout = (
+        role_row = (
             await db.execute(
                 select(DashboardLayout)
                 .where(
@@ -214,11 +524,42 @@ async def resolve_dashboard_layout(
                 .order_by(DashboardLayout.updated_at.desc())
             )
         ).scalars().first()
-        if role_layout and role_layout.widgets_json:
-            filtered = _merge_saved_widgets(role_layout.widgets_json, system_widgets, available_set)
-            return "ROLE", role_layout.name, filtered, available_ids
+        if role_row and role_row.widgets_json:
+            merged = _merge_saved_widgets(role_row.widgets_json, role_ai_default.widgets, available_set)
+            return {
+                "source": "ROLE",
+                "name": role_row.name,
+                "active_layout_id": role_row.id,
+                "active_preset_key": None,
+                "active_kind": "ROLE_AI_DEFAULT",
+                "widgets": merged,
+                "available_widget_ids": available_ids,
+                "saved_layouts": saved_summaries,
+            }
 
-    return "SYSTEM", "Default Orbit Workspace", system_widgets, available_ids
+    # Mark AI Role Default as active
+    saved_summaries[0].is_active = True
+    return {
+        "source": "SYSTEM",
+        "name": role_ai_default.name,
+        "active_layout_id": None,
+        "active_preset_key": role_ai_default.preset_key,
+        "active_kind": "ROLE_AI_DEFAULT",
+        "widgets": role_ai_default.widgets,
+        "available_widget_ids": available_ids,
+        "saved_layouts": saved_summaries,
+    }
+
+
+async def resolve_dashboard_layout(
+    db: AsyncSession,
+    organization_id: int,
+    user: User,
+    permissions: set[str],
+) -> tuple[str, str, list[DashboardWidgetItem], list[str]]:
+    """Backwards-compatible tuple wrapper around resolve_dashboard_layout_bundle."""
+    bundle = await resolve_dashboard_layout_bundle(db, organization_id, user, permissions)
+    return bundle["source"], bundle["name"], bundle["widgets"], bundle["available_widget_ids"]
 
 
 def _merge_saved_widgets(

@@ -191,6 +191,15 @@ class Settings(BaseSettings):
     zoho_mail_redirect_uri: str = ""
     orbit_frontend_base_url: str = ""
 
+    # Optional outbound SMTP for admin registration/approval prompts
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_use_tls: bool = True
+    admin_notification_email: str = ""
+
     # Product Images
     product_images_path: str = "/mnt/product_images"
     listing_public_base_url: str = ""

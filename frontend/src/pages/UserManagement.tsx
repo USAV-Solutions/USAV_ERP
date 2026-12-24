@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Box,
   Typography,
   Paper,
   Button,
+  Divider,
   Table,
   TableBody,
   TableCell,
@@ -96,6 +98,7 @@ const getRoleLabel = (role: UserRole): string => {
 
 export default function UserManagement() {
   const queryClient = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
@@ -273,6 +276,19 @@ export default function UserManagement() {
     toggleActiveMutation.mutate({ id: user.id, isActive: !user.is_active })
   }
 
+  const revokeUserSessionsMutation = useMutation({
+    mutationFn: async (userId: number) => {
+      const response = await axiosClient.post(`/auth/users/${userId}/revoke-sessions`)
+      return response.data
+    },
+    onSuccess: (data: any) => {
+      showNotification(data?.message || 'User sessions logged out', 'success')
+    },
+    onError: (error: any) => {
+      showNotification(error.response?.data?.detail || 'Failed to log out user sessions', 'error')
+    },
+  })
+
   const revokeAllMutation = useMutation({
     mutationFn: async () => {
       const response = await axiosClient.post('/auth/sessions/revoke-all')
@@ -305,27 +321,30 @@ export default function UserManagement() {
   const users: User[] = usersData || []
   const pendingUsers = users.filter((u) => !u.is_active)
 
+  // Deep-link support from Orbit Mail / SMTP approval prompt: /admin/users?editUser=<id>
+  useEffect(() => {
+    const editId = searchParams.get('editUser')
+    if (!editId || users.length === 0) return
+    const target = users.find((u) => String(u.id) === editId)
+    if (target) {
+      handleOpenEditDialog(target)
+      searchParams.delete('editUser')
+      setSearchParams(searchParams, { replace: true })
+    }
+  }, [searchParams, users])
+
   return (
     <Box>
       {/* Header */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 1.5 }}>
         <Typography variant="h4">User Management</Typography>
-        <Box sx={{ display: 'flex', gap: 1.25 }}>
-          <Button
-            variant="outlined"
-            color="warning"
-            onClick={() => setRevokeDialogOpen(true)}
-          >
-            Log Out All Sessions
-          </Button>
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={handleOpenCreateDialog}
-          >
-            Add User
-          </Button>
-        </Box>
+        <Button
+          variant="contained"
+          startIcon={<Add />}
+          onClick={handleOpenCreateDialog}
+        >
+          Add User
+        </Button>
       </Box>
 
       {pendingUsers.length > 0 && (
@@ -516,6 +535,40 @@ export default function UserManagement() {
               }
               label="Active"
             />
+            {selectedUser && (
+              <>
+                <Divider sx={{ my: 0.5 }} />
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                  <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                    Session Security
+                  </Typography>
+                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="warning"
+                      disabled={revokeUserSessionsMutation.isPending}
+                      onClick={() => revokeUserSessionsMutation.mutate(selectedUser.id)}
+                    >
+                      Log Out This User's Sessions
+                    </Button>
+                    {selectedUser.role === 'ADMIN' && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="error"
+                        onClick={() => {
+                          setDialogOpen(false)
+                          setRevokeDialogOpen(true)
+                        }}
+                      >
+                        Log Out All Sessions
+                      </Button>
+                    )}
+                  </Box>
+                </Box>
+              </>
+            )}
           </Box>
         </DialogContent>
         <DialogActions>
