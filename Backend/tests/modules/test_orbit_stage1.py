@@ -240,3 +240,29 @@ def test_working_hours_gating_and_task_suggestion():
 
     # NOISE email produces no task suggestion
     assert suggest_task_from_email("Alibaba sale", "Unsubscribe", "Alibaba", "NOISE") is None
+
+
+def test_ai_dashboard_layout_generator_and_role_defaults():
+    from app.models.user import UserRole
+    from app.modules.orbit_workspace.service import generate_ai_dashboard_layout, role_ai_default_layout
+
+    perms = {"dashboard.view", "task_calendar.view", "purchasing.view"}
+
+    admin_def = role_ai_default_layout(SimpleNamespace(role=UserRole.ADMIN), perms)
+    assert "Executive" in admin_def.name
+
+    wh_def = role_ai_default_layout(SimpleNamespace(role=UserRole.WAREHOUSE_OP), perms)
+    assert "Floor" in wh_def.name
+    wh_by_id = {w.widget_id: w for w in wh_def.widgets}
+    assert wh_by_id["best_selling_analytics"].visible is False
+
+    name, desc, widgets, parser = generate_ai_dashboard_layout(
+        "Focus on delayed POs and today's tasks, hide sales table",
+        perms,
+    )
+    by_id = {w.widget_id: w for w in widgets}
+    assert "POs" in name and "Tasks" in name
+    assert by_id["delayed_po_alerts"].visible is True
+    assert by_id["task_calendar_today"].visible is True
+    assert by_id["best_selling_analytics"].visible is False
+    assert parser in ("deterministic", "gemini")

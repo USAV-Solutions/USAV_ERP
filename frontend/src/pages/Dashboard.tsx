@@ -17,9 +17,11 @@ import {
   LinearProgress,
   MenuItem,
   Paper,
+  Popover,
   Select,
   Stack,
   Switch,
+  Divider,
   Table,
   TableBody,
   TableCell,
@@ -38,6 +40,8 @@ import {
   ArrowUp,
   Boxes,
   CalendarClock,
+  Check,
+  ChevronDown,
   Clock,
   DollarSign,
   ExternalLink,
@@ -48,6 +52,8 @@ import {
   Search,
   Settings2,
   ShoppingBag,
+  Sparkles,
+  Trash2,
   TrendingUp,
   Truck,
 } from 'lucide-react'
@@ -63,11 +69,14 @@ import {
 import { listPurchaseOrdersPaged } from '../api/purchasing'
 import {
   DashboardWidgetItem,
+  deleteDashboardLayout,
   fetchDashboardLayout,
   fetchOrbitSummary,
+  generateAiDashboardLayout,
   listTasks,
   resetDashboardLayout,
   saveDashboardLayout,
+  selectDashboardLayout,
   updateTask,
 } from '../api/orbit'
 import { useOrbitTabs } from '../context/OrbitTabsContext'
@@ -218,6 +227,10 @@ export default function Dashboard() {
 
   // Customizable Dashboard state
   const [editOpen, setEditOpen] = useState(false)
+  const [layoutAnchor, setLayoutAnchor] = useState<HTMLElement | null>(null)
+  const [aiPrompt, setAiPrompt] = useState('')
+  const [layoutNameInput, setLayoutNameInput] = useState('')
+  const [saveAsNewLayout, setSaveAsNewLayout] = useState(false)
   const [draftWidgets, setDraftWidgets] = useState<DashboardWidgetItem[]>(DEFAULT_FALLBACK_WIDGETS)
   const [saveAsRoleDefault, setSaveAsRoleDefault] = useState(false)
 
@@ -239,6 +252,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (layoutQuery.data?.widgets?.length) {
       setDraftWidgets(layoutQuery.data.widgets)
+      setLayoutNameInput(layoutQuery.data.name || 'Custom Layout')
     }
   }, [layoutQuery.data])
 
@@ -247,6 +261,35 @@ export default function Dashboard() {
     onSuccess: (res) => {
       queryClient.setQueryData(['orbit-dashboard-layout'], res)
       setEditOpen(false)
+      setSaveAsNewLayout(false)
+    },
+  })
+
+  const selectLayoutMutation = useMutation({
+    mutationFn: selectDashboardLayout,
+    onSuccess: (res) => {
+      queryClient.setQueryData(['orbit-dashboard-layout'], res)
+      setLayoutAnchor(null)
+    },
+  })
+
+  const deleteLayoutMutation = useMutation({
+    mutationFn: deleteDashboardLayout,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['orbit-dashboard-layout'] })
+    },
+  })
+
+  const aiGenerateMutation = useMutation({
+    mutationFn: (prompt: string) => generateAiDashboardLayout({ prompt, save_immediately: true }),
+    onSuccess: (res) => {
+      if (res.saved_layout) {
+        queryClient.setQueryData(['orbit-dashboard-layout'], res.saved_layout)
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['orbit-dashboard-layout'] })
+      }
+      setAiPrompt('')
+      setLayoutAnchor(null)
     },
   })
 
@@ -786,15 +829,44 @@ export default function Dashboard() {
 
   return (
     <Box>
-      {/* Orbit Dashboard Header */}
+      {/* Clean Dashboard Header with Clickable Layout Switcher */}
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }} flexWrap="wrap" gap={1}>
         <Box>
-          <Typography variant="h5" sx={{ fontSize: '1.22rem', fontWeight: 650 }}>
-            Orbit Command Dashboard
+          <Typography variant="h5" sx={{ fontSize: '1.28rem', fontWeight: 700, lineHeight: 1.2 }}>
+            Dashboard
           </Typography>
-          <Typography variant="caption" color="text.secondary">
-            Layout: {layoutQuery.data?.source ?? 'SYSTEM'} · Click any module card to open it as a persistent tab
-          </Typography>
+          <Button
+            size="small"
+            variant="text"
+            onClick={(e) => setLayoutAnchor(e.currentTarget)}
+            endIcon={<ChevronDown size={14} />}
+            sx={{
+              px: 0.75,
+              py: 0.25,
+              mt: 0.25,
+              ml: -0.75,
+              color: 'text.secondary',
+              fontSize: '0.78rem',
+              fontWeight: 500,
+              textTransform: 'none',
+              '&:hover': { color: 'text.primary', bgcolor: 'action.hover' },
+            }}
+          >
+            Layout: <Box component="span" sx={{ ml: 0.5, fontWeight: 650, color: 'text.primary' }}>{layoutQuery.data?.name ?? 'AI Default'}</Box>
+            <Chip
+              size="small"
+              label={
+                layoutQuery.data?.active_kind === 'ROLE_AI_DEFAULT'
+                  ? 'AI Role Default'
+                  : layoutQuery.data?.active_kind === 'AI'
+                  ? 'AI'
+                  : 'Custom'
+              }
+              color={layoutQuery.data?.active_kind === 'CUSTOM' ? 'default' : 'primary'}
+              variant="outlined"
+              sx={{ ml: 0.75, height: 18, fontSize: '0.62rem' }}
+            />
+          </Button>
         </Box>
         <Button
           size="small"
@@ -802,9 +874,130 @@ export default function Dashboard() {
           startIcon={<Settings2 size={14} />}
           onClick={() => setEditOpen(true)}
         >
-          Edit Dashboard
+          Edit Layout
         </Button>
       </Stack>
+
+      {/* Layout Switcher & AI Layout Generator Popover */}
+      <Popover
+        open={Boolean(layoutAnchor)}
+        anchorEl={layoutAnchor}
+        onClose={() => setLayoutAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+        PaperProps={{ sx: { width: { xs: 320, sm: 370 }, p: 1.75, borderRadius: '10px', mt: 0.5 } }}
+      >
+        <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'text.secondary' }}>
+          Choose Layout
+        </Typography>
+        <Stack spacing={0.5} sx={{ mt: 0.75, maxHeight: 230, overflowY: 'auto' }}>
+          {(layoutQuery.data?.saved_layouts ?? []).map((item) => {
+            const key = item.id != null ? `id-${item.id}` : `preset-${item.preset_key}`
+            return (
+              <Box
+                key={key}
+                onClick={() =>
+                  selectLayoutMutation.mutate(
+                    item.id != null ? { layout_id: item.id } : { preset_key: item.preset_key }
+                  )
+                }
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 1,
+                  px: 1.1,
+                  py: 0.8,
+                  borderRadius: '7px',
+                  cursor: 'pointer',
+                  bgcolor: item.is_active ? alpha(theme.palette.primary.main, 0.1) : 'transparent',
+                  border: `1px solid ${item.is_active ? alpha(theme.palette.primary.main, 0.35) : 'transparent'}`,
+                  '&:hover': { bgcolor: theme.palette.action.hover },
+                }}
+              >
+                <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Stack direction="row" spacing={0.6} alignItems="center">
+                    <Typography variant="body2" fontWeight={item.is_active ? 650 : 550} noWrap sx={{ fontSize: '0.82rem' }}>
+                      {item.name}
+                    </Typography>
+                    <Chip
+                      size="small"
+                      label={item.kind === 'ROLE_AI_DEFAULT' ? 'Role AI' : item.kind === 'PRESET' ? 'Preset' : item.kind}
+                      sx={{ height: 16, fontSize: '0.6rem' }}
+                      variant="outlined"
+                    />
+                  </Stack>
+                  {item.description && (
+                    <Typography variant="caption" color="text.secondary" noWrap display="block">
+                      {item.description}
+                    </Typography>
+                  )}
+                </Box>
+                <Stack direction="row" spacing={0.25} alignItems="center">
+                  {item.is_active && <Check size={14} color={theme.palette.primary.main} />}
+                  {item.id != null && (
+                    <IconButton
+                      size="small"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        deleteLayoutMutation.mutate(item.id!)
+                      }}
+                    >
+                      <Trash2 size={12} />
+                    </IconButton>
+                  )}
+                </Stack>
+              </Box>
+            )
+          })}
+        </Stack>
+
+        <Divider sx={{ my: 1.5 }} />
+
+        <Stack direction="row" spacing={0.6} alignItems="center" sx={{ mb: 0.75 }}>
+          <Sparkles size={13} color={theme.palette.primary.main} />
+          <Typography variant="caption" fontWeight={700} color="primary">
+            Create Layout with AI Agent
+          </Typography>
+        </Stack>
+        <Stack direction="row" spacing={0.75}>
+          <TextField
+            size="small"
+            fullWidth
+            placeholder="e.g. Focus on POs & tasks, hide sales"
+            value={aiPrompt}
+            onChange={(e) => setAiPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && aiPrompt.trim().length >= 3) {
+                aiGenerateMutation.mutate(aiPrompt.trim())
+              }
+            }}
+          />
+          <Button
+            size="small"
+            variant="contained"
+            disabled={aiPrompt.trim().length < 3 || aiGenerateMutation.isPending}
+            onClick={() => aiGenerateMutation.mutate(aiPrompt.trim())}
+            sx={{ whiteSpace: 'nowrap' }}
+          >
+            {aiGenerateMutation.isPending ? '...' : 'Create'}
+          </Button>
+        </Stack>
+
+        <Button
+          size="small"
+          fullWidth
+          variant="text"
+          startIcon={<Settings2 size={13} />}
+          onClick={() => {
+            setLayoutAnchor(null)
+            setEditOpen(true)
+          }}
+          sx={{ mt: 1, justifyContent: 'flex-start' }}
+        >
+          Customize widgets manually
+        </Button>
+      </Popover>
 
       {/* Customizable Widget Grid */}
       <Grid container spacing={2}>
@@ -824,9 +1017,17 @@ export default function Dashboard() {
         <Typography variant="h6" sx={{ fontWeight: 650, mb: 0.5 }}>
           Customize Dashboard
         </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ mb: 2, display: 'block' }}>
+        <Typography variant="caption" color="text.secondary" sx={{ mb: 1.5, display: 'block' }}>
           Show, hide, reorder, or resize widgets for your workspace.
         </Typography>
+        <TextField
+          size="small"
+          label="Layout Name"
+          value={layoutNameInput}
+          onChange={(e) => setLayoutNameInput(e.target.value)}
+          fullWidth
+          sx={{ mb: 1.5 }}
+        />
 
         <Stack spacing={1.25} sx={{ flex: 1, overflowY: 'auto' }}>
           {draftWidgets.map((w, idx) => {
@@ -888,9 +1089,13 @@ export default function Dashboard() {
           })}
         </Stack>
 
+        <FormControlLabel
+          sx={{ mt: 1 }}
+          control={<Checkbox checked={saveAsNewLayout} onChange={(_, c) => setSaveAsNewLayout(c)} />}
+          label={<Typography variant="caption">Save as a new layout in switcher</Typography>}
+        />
         {layoutQuery.data?.can_save_role_default && (
           <FormControlLabel
-            sx={{ mt: 1.5 }}
             control={<Checkbox checked={saveAsRoleDefault} onChange={(_, c) => setSaveAsRoleDefault(c)} />}
             label={<Typography variant="caption">Save as Role Default layout</Typography>}
           />
@@ -903,9 +1108,12 @@ export default function Dashboard() {
             disabled={saveLayoutMutation.isPending}
             onClick={() =>
               saveLayoutMutation.mutate({
-                name: 'Custom Orbit Layout',
+                name: layoutNameInput.trim() || 'Custom Layout',
                 widgets: draftWidgets,
                 save_as_role_default: saveAsRoleDefault,
+                layout_id: saveAsNewLayout ? null : layoutQuery.data?.active_layout_id,
+                create_new: saveAsNewLayout || !layoutQuery.data?.active_layout_id,
+                kind: 'CUSTOM',
               })
             }
           >

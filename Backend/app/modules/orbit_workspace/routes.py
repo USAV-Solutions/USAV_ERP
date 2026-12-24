@@ -30,6 +30,8 @@ from app.modules.orbit_workspace.scheduler import (
 from app.modules.orbit_workspace.schemas import (
     AgentDraftRuleRequest,
     AgentDraftRuleResponse,
+    AiDashboardLayoutRequest,
+    AiDashboardLayoutResponse,
     AutomationRuleCreate,
     AutomationRuleOut,
     AutomationRuleUpdate,
@@ -38,6 +40,7 @@ from app.modules.orbit_workspace.schemas import (
     ConnectorUpdate,
     DashboardLayoutResponse,
     DashboardLayoutSaveRequest,
+    DashboardLayoutSelectRequest,
     ImportJobOut,
     OrbitCrossModuleSummary,
     TaskItemCreate,
@@ -48,8 +51,10 @@ from app.modules.orbit_workspace.schemas import (
 from app.modules.orbit_workspace.mail_routes import mail_router
 from app.modules.orbit_workspace.service import (
     ensure_default_connectors_seeded,
+    generate_ai_dashboard_layout,
     get_cross_module_summary,
-    resolve_dashboard_layout,
+    list_builtin_dashboard_presets,
+    resolve_dashboard_layout_bundle,
 )
 from app.modules.organization.service import ensure_default_org_seeded, get_user_effective_permissions
 
@@ -92,6 +97,22 @@ def _serialize_rule(rule: AutomationRule, connector: Optional[IntegrationConnect
 # DASHBOARD LAYOUTS, TABS & CROSS-MODULE SUMMARY
 # ============================================================================
 
+async def _build_layout_response(db: AsyncSession, org_id: int, user: User, perms: set[str]) -> DashboardLayoutResponse:
+    bundle = await resolve_dashboard_layout_bundle(db, org_id, user, perms)
+    can_role_default = ("dashboard.customize_role" in perms) or ("org.admin" in perms)
+    return DashboardLayoutResponse(
+        source=bundle["source"],
+        name=bundle["name"],
+        active_layout_id=bundle["active_layout_id"],
+        active_preset_key=bundle["active_preset_key"],
+        active_kind=bundle["active_kind"],
+        widgets=bundle["widgets"],
+        available_widget_ids=bundle["available_widget_ids"],
+        can_save_role_default=can_role_default,
+        saved_layouts=bundle["saved_layouts"],
+    )
+
+
 @router.get("/dashboard/layout", response_model=DashboardLayoutResponse)
 async def get_dashboard_layout(
     user: Annotated[User, Depends(get_current_user)],
@@ -100,15 +121,7 @@ async def get_dashboard_layout(
     org = await ensure_default_org_seeded(db)
     org_id = user.organization_id or org.id
     perms = await get_user_effective_permissions(db, user)
-    source, name, widgets, available = await resolve_dashboard_layout(db, org_id, user, perms)
-    can_role_default = ("dashboard.customize_role" in perms) or ("org.admin" in perms)
-    return DashboardLayoutResponse(
-        source=source,  # type: ignore[arg-type]
-        name=name,
-        widgets=widgets,
-        available_widget_ids=available,
-        can_save_role_default=can_role_default,
-    )
+    return await _build_layout_response(db, org_id, user, perms)
 
 
 @router.put("/dashboard/layout", response_model=DashboardLayoutResponse)
@@ -121,6 +134,10 @@ async def save_dashboard_layout(
     org_id = user.organization_id or org.id
     perms = await get_user_effective_permissions(db, user)
     widgets_raw = [w.model_dump() for w in payload.widgets]
+    if widgets_raw:
+        cfg = dict(widgets_raw[0].get("config") or {})
+        cfg["_layout_kind"] = payload.kind
+        widgets_raw[0]["config"] = cfg
 
     if payload.save_as_role_default:
         if "dashboard.customize_role" not in perms and "org.admin" not in perms:
@@ -155,17 +172,27 @@ async def save_dashboard_layout(
                 )
             await db.flush()
     else:
-        existing = (
+        user_rows = (
             await db.execute(
                 select(DashboardLayout).where(
                     DashboardLayout.organization_id == org_id,
                     DashboardLayout.user_id == user.id,
                 )
             )
-        ).scalars().first()
-        if existing:
-            existing.name = payload.name
-            existing.widgets_json = widgets_raw
+        ).scalars().all()
+        target = None
+        if not payload.create_new and payload.layout_id is not None:
+            target = next((r for r in user_rows if r.id == payload.layout_id), None)
+        elif not payload.create_new:
+            target = next((r for r in user_rows if r.is_default), None)
+
+        for r in user_rows:
+            r.is_default = False
+
+        if target is not None:
+            target.name = payload.name
+            target.widgets_json = widgets_raw
+            target.is_default = True
         else:
             db.add(
                 DashboardLayout(
@@ -174,18 +201,133 @@ async def save_dashboard_layout(
                     user_id=user.id,
                     name=payload.name,
                     widgets_json=widgets_raw,
-                    is_default=False,
+                    is_default=True,
                 )
             )
         await db.flush()
 
-    source, name, widgets, available = await resolve_dashboard_layout(db, org_id, user, perms)
-    return DashboardLayoutResponse(
-        source=source,  # type: ignore[arg-type]
+    return await _build_layout_response(db, org_id, user, perms)
+
+
+@router.post("/dashboard/layout/select", response_model=DashboardLayoutResponse)
+async def select_dashboard_layout(
+    payload: DashboardLayoutSelectRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> DashboardLayoutResponse:
+    org = await ensure_default_org_seeded(db)
+    org_id = user.organization_id or org.id
+    perms = await get_user_effective_permissions(db, user)
+
+    user_rows = (
+        await db.execute(
+            select(DashboardLayout).where(
+                DashboardLayout.organization_id == org_id,
+                DashboardLayout.user_id == user.id,
+            )
+        )
+    ).scalars().all()
+
+    if payload.layout_id is not None:
+        found = next((r for r in user_rows if r.id == payload.layout_id), None)
+        if found is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Layout not found")
+        for r in user_rows:
+            r.is_default = (r.id == found.id)
+        await db.flush()
+    elif payload.preset_key == "role_ai_default":
+        for r in user_rows:
+            r.is_default = False
+        await db.flush()
+    elif payload.preset_key:
+        presets = list_builtin_dashboard_presets(user, perms)
+        preset = next((p for p in presets if p.preset_key == payload.preset_key), None)
+        if preset is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preset not found")
+        for r in user_rows:
+            r.is_default = False
+        existing_same = next((r for r in user_rows if r.name == preset.name), None)
+        widgets_raw = [w.model_dump() for w in preset.widgets]
+        if widgets_raw:
+            cfg = dict(widgets_raw[0].get("config") or {})
+            cfg["_layout_kind"] = "AI"
+            widgets_raw[0]["config"] = cfg
+        if existing_same:
+            existing_same.widgets_json = widgets_raw
+            existing_same.is_default = True
+        else:
+            db.add(
+                DashboardLayout(
+                    organization_id=org_id,
+                    role_id=None,
+                    user_id=user.id,
+                    name=preset.name,
+                    widgets_json=widgets_raw,
+                    is_default=True,
+                )
+            )
+        await db.flush()
+
+    return await _build_layout_response(db, org_id, user, perms)
+
+
+@router.delete("/dashboard/layout/{layout_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_dashboard_layout(
+    layout_id: int,
+    user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    org = await ensure_default_org_seeded(db)
+    org_id = user.organization_id or org.id
+    row = await db.get(DashboardLayout, layout_id)
+    if row is None or row.organization_id != org_id or row.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Layout not found")
+    await db.delete(row)
+    await db.flush()
+
+
+@router.post("/dashboard/layout/ai-generate", response_model=AiDashboardLayoutResponse)
+async def ai_generate_dashboard_layout(
+    payload: AiDashboardLayoutRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> AiDashboardLayoutResponse:
+    org = await ensure_default_org_seeded(db)
+    org_id = user.organization_id or org.id
+    perms = await get_user_effective_permissions(db, user)
+    name, description, widgets, parser_used = generate_ai_dashboard_layout(payload.prompt, perms)
+
+    saved_resp: Optional[DashboardLayoutResponse] = None
+    if payload.save_immediately:
+        user_rows = (
+            await db.execute(
+                select(DashboardLayout).where(
+                    DashboardLayout.organization_id == org_id,
+                    DashboardLayout.user_id == user.id,
+                )
+            )
+        ).scalars().all()
+        for r in user_rows:
+            r.is_default = False
+        db.add(
+            DashboardLayout(
+                organization_id=org_id,
+                role_id=None,
+                user_id=user.id,
+                name=name,
+                widgets_json=[w.model_dump() for w in widgets],
+                is_default=True,
+            )
+        )
+        await db.flush()
+        saved_resp = await _build_layout_response(db, org_id, user, perms)
+
+    return AiDashboardLayoutResponse(
         name=name,
+        description=description,
         widgets=widgets,
-        available_widget_ids=available,
-        can_save_role_default=("dashboard.customize_role" in perms) or ("org.admin" in perms),
+        parser_used=parser_used,
+        saved_layout=saved_resp,
     )
 
 
@@ -205,17 +347,10 @@ async def reset_dashboard_layout(
         )
     ).scalars().all()
     for row in rows:
-        await db.delete(row)
+        row.is_default = False
     await db.flush()
     perms = await get_user_effective_permissions(db, user)
-    source, name, widgets, available = await resolve_dashboard_layout(db, org_id, user, perms)
-    return DashboardLayoutResponse(
-        source=source,  # type: ignore[arg-type]
-        name=name,
-        widgets=widgets,
-        available_widget_ids=available,
-        can_save_role_default=("dashboard.customize_role" in perms) or ("org.admin" in perms),
-    )
+    return await _build_layout_response(db, org_id, user, perms)
 
 
 @router.get("/dashboard/orbit-summary", response_model=OrbitCrossModuleSummary)

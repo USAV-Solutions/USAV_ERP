@@ -2,8 +2,11 @@
 Authentication API endpoints.
 Handles login, token generation, and user management.
 """
+import asyncio
 import secrets
+import smtplib
 from datetime import datetime, timezone
+from email.message import EmailMessage as StdEmailMessage
 from typing import Annotated, Optional
 import logging
 
@@ -14,12 +17,12 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import AdminUser, CurrentUser, get_org_session_epoch
+from app.api.deps import AdminUser, CurrentUser, get_org_session_epoch, get_user_session_epoch
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.models import User, UserRole
-from app.models.orbit_core import DomainEvent, EmailAccount, TaskItem
+from app.models.orbit_core import DomainEvent, EmailAccount, EmailMessage, TaskItem
 from app.models.organization import Department
 from app.modules.orbit_workspace.mail_service import encrypt_secret
 from app.modules.organization.service import ensure_default_org_seeded
@@ -165,15 +168,166 @@ async def login_for_access_token(
     user.last_login = datetime.now()
     await db.flush()
     
-    # Create access token bound to current organization session epoch
+    # Create access token bound to org + per-user session epochs
     current_epoch = await get_org_session_epoch(db, user.organization_id)
+    user_epoch = await get_user_session_epoch(db, user.organization_id, user.id)
     access_token = create_access_token(
         subject=user.id,
         role=user.role.value,
-        extra_data={"username": user.username, "se": current_epoch},
+        extra_data={"username": user.username, "se": current_epoch, "use": user_epoch},
     )
     
     return Token(access_token=access_token, token_type="bearer")
+
+
+def _send_smtp_email_sync(to_email: str, subject: str, body: str) -> None:
+    msg = StdEmailMessage()
+    msg["From"] = settings.smtp_from_email or settings.smtp_username
+    msg["To"] = to_email
+    msg["Subject"] = subject
+    msg.set_content(body)
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
+        if settings.smtp_use_tls:
+            server.starttls()
+        if settings.smtp_username and settings.smtp_password:
+            server.login(settings.smtp_username, settings.smtp_password)
+        server.send_message(msg)
+
+
+async def _notify_admin_of_registration(
+    db: AsyncSession,
+    org_id: int,
+    new_user: User,
+    dept_name: Optional[str] = None,
+) -> None:
+    """Deliver an in-app Orbit Mail FOCUS prompt (and optional SMTP email) to the active Admin."""
+    admin = (
+        await db.execute(
+            select(User)
+            .where(User.role == UserRole.ADMIN, User.is_active.is_(True))
+            .order_by(User.id.asc())
+        )
+    ).scalars().first()
+    if admin is None:
+        return
+
+    edit_path = f"/admin/users?editUser={new_user.id}"
+    full_link = f"{settings.orbit_frontend_base_url.rstrip('/')}{edit_path}" if settings.orbit_frontend_base_url else edit_path
+    dept_label = dept_name or "Unassigned"
+    subject = f"[APPROVAL NEEDED] New user {new_user.full_name} ({new_user.email}) — Edit Role"
+    body = (
+        f"A new user registered on Orbit by USAV Solutions:\n\n"
+        f"Name: {new_user.full_name}\n"
+        f"Email: {new_user.email}\n"
+        f"Department: {dept_label}\n"
+        f"Default Role: {new_user.role.value if hasattr(new_user.role, 'value') else new_user.role}\n\n"
+        f"Open to edit role & approve: {full_link}\n"
+    )
+
+    sys_acct = (
+        await db.execute(
+            select(EmailAccount).where(
+                EmailAccount.organization_id == org_id,
+                EmailAccount.email_address == "notifications@orbit.usav.local",
+                EmailAccount.provider == "SYSTEM",
+            )
+        )
+    ).scalar_one_or_none()
+    if sys_acct is None:
+        sys_acct = EmailAccount(
+            organization_id=org_id,
+            user_id=admin.id,
+            provider="SYSTEM",
+            email_address="notifications@orbit.usav.local",
+            display_name="Orbit System Alerts",
+            is_active=True,
+            last_sync_status="SYSTEM",
+        )
+        db.add(sys_acct)
+        await db.flush()
+
+    now = datetime.now(timezone.utc)
+    db.add(
+        EmailMessage(
+            organization_id=org_id,
+            account_id=sys_acct.id,
+            external_message_id=f"reg-approval-{new_user.id}",
+            thread_id=f"reg-approval-{new_user.id}",
+            sender_name="Orbit Registration",
+            sender_email="notifications@orbit.usav.local",
+            subject=subject[:500],
+            snippet=f"New user {new_user.full_name} ({new_user.email}) requested access ({dept_label}). Review role and approve.",
+            body_preview=body,
+            received_at=now,
+            is_read=False,
+            folder="INBOX",
+            triage_bucket="FOCUS",
+            triage_reason="Admin registration approval prompt",
+            triage_confidence=100,
+            ai_processed_at=now,
+            suggested_task_json={
+                "title": f"Edit role & approve: {new_user.full_name} ({new_user.email})",
+                "description": f"Assign role & department for {new_user.email} ({dept_label}) and activate their account.",
+                "priority": "HIGH",
+                "module_key": "admin",
+                "due_at": now.isoformat(),
+                "action_url": edit_path,
+                "status": "PENDING",
+                "created_task_id": None,
+                "generated_by": "system",
+            },
+        )
+    )
+
+    recipient = (settings.admin_notification_email or admin.email or "").strip()
+    if settings.smtp_host and recipient:
+        try:
+            await asyncio.to_thread(_send_smtp_email_sync, recipient, subject, body)
+        except Exception as exc:
+            logger.warning("Admin registration SMTP email skipped: %s", exc)
+
+
+@router.post("/users/{user_id}/revoke-sessions")
+async def revoke_user_sessions(
+    user_id: int,
+    current_user: AdminUser,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Log out all active sessions for a single user by bumping their per-user epoch."""
+    repo = UserRepository(db)
+    target = await repo.get(user_id)
+    if not target:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User {user_id} not found",
+        )
+    org = await ensure_default_org_seeded(db)
+    settings_copy = dict(org.settings_json or {})
+    user_epochs = dict(settings_copy.get("user_session_epochs") or {})
+    new_user_epoch = int(user_epochs.get(str(user_id), 1)) + 1
+    user_epochs[str(user_id)] = new_user_epoch
+    settings_copy["user_session_epochs"] = user_epochs
+    org.settings_json = settings_copy
+
+    db.add(
+        DomainEvent(
+            organization_id=org.id,
+            module_key="admin",
+            event_type="auth.user_sessions_revoked",
+            entity_type="user",
+            entity_id=str(user_id),
+            severity="WARNING",
+            title=f"Sessions logged out for {target.username} by {current_user.username}",
+            summary_json={"user_id": user_id, "user_session_epoch": new_user_epoch},
+        )
+    )
+    await db.flush()
+    return {
+        "status": "REVOKED",
+        "user_id": user_id,
+        "user_session_epoch": new_user_epoch,
+        "message": f"All active sessions for {target.username} have been logged out.",
+    }
 
 
 @router.post("/sessions/revoke-all")
@@ -260,6 +414,7 @@ async def register_with_email(
 
     org = await ensure_default_org_seeded(db)
     dept_id: Optional[int] = None
+    dept_name: Optional[str] = None
     if payload.department_slug:
         dept = (
             await db.execute(
@@ -271,6 +426,7 @@ async def register_with_email(
         ).scalar_one_or_none()
         if dept:
             dept_id = dept.id
+            dept_name = dept.name
 
     username = await _generate_unique_username(
         email=email,
@@ -341,9 +497,10 @@ async def register_with_email(
             source_type="AGENT",
             linked_entity_type="user",
             linked_entity_id=str(user.id),
-            action_url="/admin/users",
+            action_url=f"/admin/users?editUser={user.id}",
         )
     )
+    await _notify_admin_of_registration(db, org.id, user, dept_name=dept_name)
     await db.flush()
     await db.refresh(user)
 
@@ -570,12 +727,13 @@ async def seatalk_callback(
     await db.flush()
     
     logger.info(f"Generating access token for user: {user.username} (ID: {user.id})")
-    # Create access token bound to current organization session epoch
+    # Create access token bound to org + per-user session epochs
     current_epoch = await get_org_session_epoch(db, user.organization_id)
+    user_epoch = await get_user_session_epoch(db, user.organization_id, user.id)
     access_token = create_access_token(
         subject=user.id,
         role=user.role.value,
-        extra_data={"username": user.username, "se": current_epoch},
+        extra_data={"username": user.username, "se": current_epoch, "use": user_epoch},
     )
     
     logger.info("SeaTalk login successful")

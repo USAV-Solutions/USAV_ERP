@@ -45,6 +45,31 @@ async def get_org_session_epoch(
         return 1
 
 
+async def get_user_session_epoch(
+    db: AsyncSession,
+    organization_id: Optional[int],
+    user_id: int,
+) -> int:
+    """Read per-user session epoch from organizations.settings_json.user_session_epochs."""
+    from app.models.organization import Organization
+
+    org = None
+    if organization_id is not None:
+        org = await db.get(Organization, organization_id)
+    if org is None:
+        stmt = select(Organization).where(Organization.slug == "usav-solutions")
+        org = (await db.execute(stmt)).scalar_one_or_none()
+    if org is None or not isinstance(org.settings_json, dict):
+        return 1
+    epochs = org.settings_json.get("user_session_epochs")
+    if not isinstance(epochs, dict):
+        return 1
+    try:
+        return int(epochs.get(str(user_id), 1))
+    except (TypeError, ValueError):
+        return 1
+
+
 async def get_current_user(
     token: Annotated[Optional[str], Depends(oauth2_scheme)],
     db: AsyncSession = Depends(get_db),
@@ -91,6 +116,14 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session has been logged out. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    user_epoch = await get_user_session_epoch(db, user.organization_id, user.id)
+    if user_epoch > 1 and payload.get("use") != user_epoch:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your session was logged out by an administrator. Please sign in again.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     
