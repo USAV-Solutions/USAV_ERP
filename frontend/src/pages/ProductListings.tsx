@@ -1070,7 +1070,7 @@ export default function ProductListings() {
                       <TableRow>
                         <TableCell colSpan={8} sx={{ py: 0 }}>
                           <Collapse in={isExpanded} timeout="auto" unmountOnExit>
-                            <Box sx={{ p: 1.5, bgcolor: 'grey.50' }}>
+                            <Box sx={{ p: 1.5, bgcolor: 'action.hover' }}>
                               <Table size="small">
                                 <TableHead>
                                   <TableRow>

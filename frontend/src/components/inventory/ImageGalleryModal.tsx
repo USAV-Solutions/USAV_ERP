@@ -99,7 +99,7 @@ export default function ImageGalleryModal({ open, onClose, sku }: ImageGalleryMo
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                bgcolor: 'grey.100',
+                bgcolor: 'action.hover',
                 borderRadius: 1,
                 mb: 2,
                 minHeight: 400,
@@ -111,8 +111,10 @@ export default function ImageGalleryModal({ open, onClose, sku }: ImageGalleryMo
                   sx={{
                     position: 'absolute',
                     left: 8,
-                    bgcolor: 'rgba(255,255,255,0.8)',
-                    '&:hover': { bgcolor: 'rgba(255,255,255,0.95)' },
+                    bgcolor: 'background.paper',
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    '&:hover': { bgcolor: 'action.hover' },
                     zIndex: 1,
                   }}
                 >
@@ -137,8 +139,10 @@ export default function ImageGalleryModal({ open, onClose, sku }: ImageGalleryMo
                   sx={{
                     position: 'absolute',
                     right: 8,
-                    bgcolor: 'rgba(255,255,255,0.8)',
-                    '&:hover': { bgcolor: 'rgba(255,255,255,0.95)' },
+                    bgcolor: 'background.paper',
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    '&:hover': { bgcolor: 'action.hover' },
                     zIndex: 1,
                   }}
                 >

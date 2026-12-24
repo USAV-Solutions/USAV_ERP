@@ -1,6 +1,6 @@
 import { ChangeEvent } from 'react'
-import { TextField, InputAdornment, TextFieldProps } from '@mui/material'
-import { Search } from '@mui/icons-material'
+import { TextField, InputAdornment, TextFieldProps, useTheme } from '@mui/material'
+import { Search } from 'lucide-react'
 
 interface SearchFieldProps {
   value: string
@@ -23,6 +23,8 @@ export default function SearchField({
   onFocus,
   onBlur,
 }: SearchFieldProps) {
+  const theme = useTheme()
+
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     onChange(event.target.value)
   }
@@ -40,7 +42,7 @@ export default function SearchField({
       InputProps={{
         startAdornment: (
           <InputAdornment position="start">
-            <Search />
+            <Search size={15} strokeWidth={1.75} style={{ color: theme.palette.text.secondary }} />
           </InputAdornment>
         ),
       }}

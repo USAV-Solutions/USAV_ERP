@@ -15,6 +15,7 @@ import PurchasingManagement from './pages/PurchasingManagement'
 import AccountingReports from './pages/accounting/AccountingReports'
 import BankConversion from './pages/accounting/BankConversion'
 import UserManagement from './pages/UserManagement'
+import OrganizationStudio from './pages/admin/OrganizationStudio'
 import Layout from './components/common/Layout'
 import RoleGuard from './components/guards/RoleGuard'
 import PhotoStation from './pages/PhotoStation'
@@ -83,7 +84,8 @@ function App() {
         </Route>
 
         {/* Admin Routes */}
-        <Route element={<RoleGuard allowedRoles={['ADMIN']} />}>
+        <Route element={<RoleGuard allowedRoles={['ADMIN']} requiredPermission="org.admin" moduleKey="admin" />}>
+          <Route path="/admin/organization" element={<OrganizationStudio />} />
           <Route path="/admin/users" element={<UserManagement />} />
         </Route>
       </Route>

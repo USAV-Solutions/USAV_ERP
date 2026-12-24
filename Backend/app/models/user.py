@@ -10,6 +10,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Enum,
+    ForeignKey,
     Index,
     String,
     Text,
@@ -85,6 +86,27 @@ class User(Base):
         nullable=False,
         default=UserRole.WAREHOUSE_OP,
         comment="User role for access control.",
+    )
+    organization_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger,
+        ForeignKey("organizations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        comment="Organization workspace the user belongs to.",
+    )
+    department_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger,
+        ForeignKey("departments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        comment="Department assignment for scoped delegation.",
+    )
+    custom_role_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger,
+        ForeignKey("roles.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        comment="Dynamic RBAC role overriding legacy UserRole enum.",
     )
     is_active: Mapped[bool] = mapped_column(
         Boolean,

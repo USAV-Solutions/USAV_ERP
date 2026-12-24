@@ -57,9 +57,9 @@ export default function ProductThumbnail({ sku, thumbnailUrl, size = 40, onClick
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          bgcolor: 'grey.100',
+          bgcolor: 'action.hover',
           borderRadius: 0.5,
-          color: 'grey.400',
+          color: 'text.disabled',
           cursor: 'default',
         }}
       >
@@ -77,9 +77,9 @@ export default function ProductThumbnail({ sku, thumbnailUrl, size = 40, onClick
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          bgcolor: 'grey.100',
+          bgcolor: 'action.hover',
           borderRadius: 0.5,
-          color: 'grey.400',
+          color: 'text.disabled',
           cursor: onClick ? 'pointer' : 'default',
         }}
         onClick={onClick}

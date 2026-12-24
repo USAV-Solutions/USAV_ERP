@@ -77,7 +77,7 @@ export default function ItemSpecificsEditor({ aspects, onChange }: ItemSpecifics
         </Grid>
       ))}
 
-      <Box sx={{ mt: 3, p: 2, bgcolor: 'grey.50', borderRadius: 1 }}>
+      <Box sx={{ mt: 3, p: 2, bgcolor: 'action.hover', borderRadius: 1.5, border: '1px solid', borderColor: 'divider' }}>
         <Typography variant="body2" sx={{ mb: 1, fontWeight: 'bold' }}>
           Add Custom Specific
         </Typography>

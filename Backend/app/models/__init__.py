@@ -34,6 +34,19 @@ except ImportError as e:
     raise
 
 try:
+    from app.models.organization import (
+        Department,
+        ModuleConfig,
+        Organization,
+        Permission,
+        Role,
+        RolePermission,
+    )
+except ImportError as e:
+    print(f"Failed to import from organization: {e}")
+    raise
+
+try:
     from app.modules.orders.models import (
         IntegrationState,
         IntegrationSyncStatus,
@@ -102,6 +115,13 @@ __all__ = [
     "InventoryItem",
     "Customer",
     "User",
+    # Organization & Dynamic RBAC Models
+    "Organization",
+    "Department",
+    "Role",
+    "Permission",
+    "RolePermission",
+    "ModuleConfig",
     # Order Models
     "IntegrationState",
     "IntegrationSyncStatus",

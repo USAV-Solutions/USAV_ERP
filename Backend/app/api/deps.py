@@ -108,6 +108,32 @@ def require_roles(*allowed_roles: UserRole):
     return role_checker
 
 
+def require_permission(*permission_keys: str):
+    """
+    Factory for dynamic permission-based access control.
+    Evaluates custom role permissions first and falls back to legacy UserRole mappings.
+    Passes if the user holds at least one of the listed permission_keys.
+    """
+    async def permission_checker(
+        current_user: Annotated[User, Depends(get_current_user)],
+        db: AsyncSession = Depends(get_db),
+    ) -> User:
+        if current_user.is_superuser or current_user.role == UserRole.ADMIN:
+            return current_user
+
+        from app.modules.organization.service import get_user_effective_permissions
+
+        user_perms = await get_user_effective_permissions(db, current_user)
+        if not any(key in user_perms for key in permission_keys):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied. Required permission(s): {', '.join(permission_keys)}",
+            )
+        return current_user
+
+    return permission_checker
+
+
 # Pre-built role dependencies for common use cases
 async def require_admin(
     current_user: Annotated[User, Depends(get_current_user)],

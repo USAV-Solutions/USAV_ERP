@@ -5,11 +5,18 @@ import { Box, CircularProgress } from '@mui/material'
 
 interface RoleGuardProps {
   allowedRoles: UserRole[]
+  requiredPermission?: string
+  moduleKey?: string
   children?: React.ReactNode
 }
 
-export default function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
-  const { isAuthenticated, isLoading, hasRole } = useAuth()
+export default function RoleGuard({
+  allowedRoles,
+  requiredPermission,
+  moduleKey,
+  children,
+}: RoleGuardProps) {
+  const { isAuthenticated, isLoading, hasRole, hasPermission, hasModule, workspace } = useAuth()
 
   if (isLoading) {
     return (
@@ -28,7 +35,16 @@ export default function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
     return <Navigate to="/login" replace />
   }
 
-  if (!hasRole(allowedRoles)) {
+  if (moduleKey && !hasModule(moduleKey)) {
+    return <Navigate to="/" replace />
+  }
+
+  const permitted =
+    workspace && requiredPermission
+      ? hasPermission(requiredPermission)
+      : hasRole(allowedRoles)
+
+  if (!permitted) {
     return <Navigate to="/" replace />
   }
 

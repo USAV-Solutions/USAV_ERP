@@ -145,7 +145,7 @@ export default function PreviewPublishStep({
                           <Checkbox
                             checked={isSelected}
                             onChange={() => handleToggleImage(img.url)}
-                            sx={{ color: 'white', '&.Mui-checked': { color: '#1976d2' } }}
+                            sx={{ color: 'white', '&.Mui-checked': { color: 'primary.main' } }}
                           />
                         }
                         actionPosition="left"
@@ -165,7 +165,7 @@ export default function PreviewPublishStep({
           <Paper sx={{ p: 3 }}>
             <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 2 }}>Listing Summary</Typography>
             
-            <Box sx={{ bgcolor: 'grey.50', p: 2, borderRadius: 1, mb: 3 }}>
+            <Box sx={{ bgcolor: 'action.hover', p: 2, borderRadius: 1.5, border: '1px solid', borderColor: 'divider', mb: 3 }}>
               <Typography variant="subtitle2" color="primary">{draft.title}</Typography>
               <Typography variant="h5" sx={{ mt: 1 }}>${draft.price.toFixed(2)}</Typography>
               

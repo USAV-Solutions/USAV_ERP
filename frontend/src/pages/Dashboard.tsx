@@ -11,7 +11,6 @@ import {
   CardContent,
   Chip,
   Divider,
-  Drawer,
   FormControl,
   Grid,
   InputLabel,
@@ -29,15 +28,18 @@ import {
   TableRow,
   TextField,
   Typography,
+  alpha,
+  useTheme,
 } from '@mui/material'
 import {
-  Inventory2,
-  Paid,
-  Percent,
-  ShoppingCart,
+  ShoppingBag,
+  DollarSign,
   TrendingUp,
-  Undo,
-} from '@mui/icons-material'
+  RotateCcw,
+  PackageOpen,
+  Percent,
+  Search,
+} from 'lucide-react'
 import {
   BestSellingProductRow,
   BestSellingSortBy,
@@ -47,6 +49,8 @@ import {
   fetchBestSellingSummary,
   fetchBestSellingTrends,
 } from '../api/bestSellingDashboard'
+import { MONO_FONT_FAMILY } from '../theme'
+import InspectorDrawer from '../components/common/InspectorDrawer'
 
 const platforms = [
   'AMAZON',
@@ -91,53 +95,120 @@ function KpiCard({
   value,
   subvalue,
   icon,
+  tone = 'primary',
 }: {
   title: string
   value: string
   subvalue?: string
   icon: React.ReactNode
+  tone?: 'primary' | 'success' | 'warning' | 'error'
 }) {
+  const theme = useTheme()
+  const isDark = theme.palette.mode === 'dark'
+  const accent = theme.palette[tone].main
+
   return (
-    <Card sx={{ height: '100%', border: '1px solid', borderColor: 'divider' }}>
-      <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-        <Box sx={{ color: 'primary.main', display: 'flex' }}>{icon}</Box>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography variant="body2" color="text.secondary" noWrap>
+    <Card sx={{ height: '100%' }}>
+      <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.25 }}>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            noWrap
+            sx={{ fontWeight: 550, fontSize: '0.76rem' }}
+          >
             {title}
           </Typography>
-          <Typography variant="h5" fontWeight={700} noWrap>
-            {value}
-          </Typography>
-          {subvalue && (
-            <Typography variant="caption" color="text.secondary" noWrap>
-              {subvalue}
-            </Typography>
-          )}
+          <Box
+            sx={{
+              width: 28,
+              height: 28,
+              borderRadius: '7px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: alpha(accent, isDark ? 0.16 : 0.1),
+              color: accent,
+              flexShrink: 0,
+            }}
+          >
+            {icon}
+          </Box>
         </Box>
+        <Typography
+          variant="h5"
+          noWrap
+          sx={{
+            fontWeight: 700,
+            fontSize: '1.35rem',
+            letterSpacing: '-0.025em',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {value}
+        </Typography>
+        {subvalue && (
+          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', mt: 0.35 }}>
+            {subvalue}
+          </Typography>
+        )}
       </CardContent>
     </Card>
   )
 }
 
 function TopProductsChart({ rows }: { rows: BestSellingProductRow[] }) {
+  const theme = useTheme()
   const topRows = rows.slice(0, 10)
   const maxQty = Math.max(...topRows.map((row) => row.qty_sold), 1)
 
   return (
-    <Paper sx={{ p: 2, height: '100%' }}>
-      <Typography variant="h6" gutterBottom>
+    <Paper sx={{ p: 2.25, height: '100%', borderRadius: '10px' }}>
+      <Typography variant="subtitle2" sx={{ fontSize: '0.9rem', mb: 1.75 }}>
         Top 10 by Quantity
       </Typography>
-      <Stack spacing={1.2}>
+      <Stack spacing={1.25}>
         {topRows.map((row) => (
-          <Box key={`${row.sku}-${row.platform}`} sx={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 190px) 1fr 48px', gap: 1, alignItems: 'center' }}>
-            <Typography variant="body2" noWrap title={row.sku}>
+          <Box
+            key={`${row.sku}-${row.platform}`}
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'minmax(120px, 190px) 1fr 48px',
+              gap: 1.25,
+              alignItems: 'center',
+            }}
+          >
+            <Typography
+              variant="body2"
+              noWrap
+              title={row.sku}
+              sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.76rem', color: 'text.primary' }}
+            >
               {row.sku}
             </Typography>
-            <Box sx={{ bgcolor: 'grey.100', height: 10, borderRadius: 1, overflow: 'hidden' }}>
-              <Box sx={{ width: `${(row.qty_sold / maxQty) * 100}%`, height: '100%', bgcolor: 'success.main' }} />
+            <Box
+              sx={{
+                bgcolor: theme.palette.action.hover,
+                height: 8,
+                borderRadius: 999,
+                overflow: 'hidden',
+              }}
+            >
+              <Box
+                sx={{
+                  width: `${(row.qty_sold / maxQty) * 100}%`,
+                  height: '100%',
+                  borderRadius: 999,
+                  bgcolor: 'primary.main',
+                  transition: 'width 0.25s ease',
+                }}
+              />
             </Box>
-            <Typography variant="body2" align="right">
+            <Typography
+              variant="body2"
+              align="right"
+              sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600, fontSize: '0.8rem' }}
+            >
               {row.qty_sold}
             </Typography>
           </Box>
@@ -153,6 +224,7 @@ function TopProductsChart({ rows }: { rows: BestSellingProductRow[] }) {
 }
 
 export default function Dashboard() {
+  const theme = useTheme()
   const navigate = useNavigate()
   const [startDate, setStartDate] = useState(dateDaysAgo(30))
   const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10))
@@ -211,7 +283,6 @@ export default function Dashboard() {
       }),
   })
 
-
   const rows = productsQuery.data?.rows ?? []
   const summary = summaryQuery.data
   const totalRows = productsQuery.data?.total ?? 0
@@ -219,8 +290,9 @@ export default function Dashboard() {
 
   return (
     <Box>
-      <Paper sx={{ p: 2, mb: 3 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ xs: 'stretch', md: 'center' }}>
+      {/* Compact Filter Bar */}
+      <Paper sx={{ p: 1.75, mb: 2.5, borderRadius: '10px' }}>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }}>
           <TextField
             label="Start Date"
             type="date"
@@ -243,7 +315,7 @@ export default function Dashboard() {
             }}
             InputLabelProps={{ shrink: true }}
           />
-          <FormControl size="small" sx={{ minWidth: 170 }}>
+          <FormControl size="small" sx={{ minWidth: 165 }}>
             <InputLabel>Platform</InputLabel>
             <Select
               value={platform}
@@ -272,18 +344,20 @@ export default function Dashboard() {
                 setAppliedSearch(search)
               }
             }}
-            sx={{ minWidth: { md: 240 } }}
+            sx={{ minWidth: { md: 220 }, flex: { md: 1 } }}
           />
           <Button
             variant="contained"
+            startIcon={<Search size={14} strokeWidth={2} />}
             onClick={() => {
               setPage(0)
               setAppliedSearch(search)
             }}
+            sx={{ height: 36, px: 2 }}
           >
             Search
           </Button>
-          <FormControl size="small" sx={{ minWidth: 150 }}>
+          <FormControl size="small" sx={{ minWidth: 145 }}>
             <InputLabel>Sort</InputLabel>
             <Select
               value={sortBy}
@@ -303,35 +377,65 @@ export default function Dashboard() {
         </Stack>
       </Paper>
 
-      {loading && <LinearProgress sx={{ mb: 2 }} />}
+      {loading && <LinearProgress sx={{ mb: 2, borderRadius: 1 }} />}
       {(summaryQuery.isError || productsQuery.isError) && (
-        <Alert severity="error" sx={{ mb: 2 }}>
+        <Alert severity="error" sx={{ mb: 2, borderRadius: '8px' }}>
           Failed to load dashboard data
         </Alert>
       )}
 
-      <Grid container spacing={2} sx={{ mb: 3 }}>
+      {/* KPI Metric Strip */}
+      <Grid container spacing={1.75} sx={{ mb: 2.5 }}>
         <Grid item xs={12} sm={6} md={2.4}>
-          <KpiCard title="Units Sold" value={String(summary?.total_units_sold ?? 0)} subvalue={`${summary?.orders_included ?? 0} orders`} icon={<ShoppingCart />} />
+          <KpiCard
+            title="Units Sold"
+            value={String(summary?.total_units_sold ?? 0)}
+            subvalue={`${summary?.orders_included ?? 0} orders`}
+            icon={<ShoppingBag size={15} strokeWidth={1.85} />}
+          />
         </Grid>
         <Grid item xs={12} sm={6} md={2.4}>
-          <KpiCard title="Revenue" value={formatMoney(summary?.total_revenue ?? 0)} subvalue={`${summary?.sku_count ?? 0} SKUs`} icon={<Paid />} />
+          <KpiCard
+            title="Revenue"
+            value={formatMoney(summary?.total_revenue ?? 0)}
+            subvalue={`${summary?.sku_count ?? 0} SKUs`}
+            icon={<DollarSign size={15} strokeWidth={1.85} />}
+          />
         </Grid>
         <Grid item xs={12} sm={6} md={2.4}>
-          <KpiCard title="Gross Profit" value={formatMoney(summary?.gross_profit ?? 0)} subvalue={formatPercent(summary?.average_margin_percent ?? 0)} icon={<TrendingUp />} />
+          <KpiCard
+            title="Gross Profit"
+            value={formatMoney(summary?.gross_profit ?? 0)}
+            subvalue={`${formatPercent(summary?.average_margin_percent ?? 0)} margin`}
+            icon={<TrendingUp size={15} strokeWidth={1.85} />}
+            tone="success"
+          />
         </Grid>
         <Grid item xs={12} sm={6} md={2.4}>
-          <KpiCard title="Return Rate" value={formatPercent(summary?.return_rate_percent ?? 0)} subvalue="Linked returns" icon={<Undo />} />
+          <KpiCard
+            title="Return Rate"
+            value={formatPercent(summary?.return_rate_percent ?? 0)}
+            subvalue="Linked returns"
+            icon={<RotateCcw size={15} strokeWidth={1.85} />}
+            tone="warning"
+          />
         </Grid>
         <Grid item xs={12} sm={6} md={2.4}>
-          <KpiCard title="Low Stock Best Sellers" value={String(summary?.low_stock_best_sellers ?? 0)} subvalue="Top 10 SKUs" icon={<Inventory2 />} />
+          <KpiCard
+            title="Low Stock Best Sellers"
+            value={String(summary?.low_stock_best_sellers ?? 0)}
+            subvalue="Top 10 SKUs"
+            icon={<PackageOpen size={15} strokeWidth={1.85} />}
+            tone={(summary?.low_stock_best_sellers ?? 0) > 0 ? 'error' : 'primary'}
+          />
         </Grid>
       </Grid>
 
-      <Stack spacing={1} sx={{ mb: 3 }}>
+      <Stack spacing={1} sx={{ mb: 2.5 }}>
         {delayedPurchasesQuery.data && delayedPurchasesQuery.data.length > 0 && (
           <Alert
             severity="warning"
+            sx={{ borderRadius: '8px' }}
             action={
               <Button
                 color="inherit"
@@ -346,35 +450,47 @@ export default function Dashboard() {
           </Alert>
         )}
         {summary?.warnings.map((warning) => (
-          <Alert severity={warning.severity} key={warning.code}>
+          <Alert severity={warning.severity} key={warning.code} sx={{ borderRadius: '8px' }}>
             {warning.message} ({warning.count})
           </Alert>
         ))}
       </Stack>
 
-      <Grid container spacing={3} sx={{ mb: 3 }}>
+      <Grid container spacing={2} sx={{ mb: 2.5 }}>
         <Grid item xs={12} lg={7}>
           <TopProductsChart rows={rows} />
         </Grid>
         <Grid item xs={12} lg={5}>
-          <Paper sx={{ p: 2, height: '100%' }}>
-            <Typography variant="h6" gutterBottom>
+          <Paper sx={{ p: 2.25, height: '100%', borderRadius: '10px' }}>
+            <Typography variant="subtitle2" sx={{ fontSize: '0.9rem', mb: 1.75 }}>
               Platform Breakdown
             </Typography>
-            <Stack spacing={1.5}>
+            <Stack spacing={1.25}>
               {(platformQuery.data ?? []).map((row) => (
-                <Box key={row.platform} sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 1 }}>
+                <Box
+                  key={row.platform}
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr auto',
+                    gap: 1,
+                    pb: 1,
+                    borderBottom: `1px solid ${theme.palette.divider}`,
+                    '&:last-child': { borderBottom: 'none', pb: 0 },
+                  }}
+                >
                   <Box>
                     <Typography variant="body2" fontWeight={600}>
                       {row.platform}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      {row.qty_sold} units, {formatPercent(row.return_rate_percent)} returns
+                      {row.qty_sold} units · {formatPercent(row.return_rate_percent)} returns
                     </Typography>
                   </Box>
-                  <Box sx={{ textAlign: 'right' }}>
-                    <Typography variant="body2">{formatMoney(row.revenue)}</Typography>
-                    <Typography variant="caption" color="success.main">
+                  <Box sx={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                    <Typography variant="body2" fontWeight={600}>
+                      {formatMoney(row.revenue)}
+                    </Typography>
+                    <Typography variant="caption" color="success.main" fontWeight={550}>
                       {formatMoney(row.gross_profit)}
                     </Typography>
                   </Box>
@@ -390,9 +506,14 @@ export default function Dashboard() {
         </Grid>
       </Grid>
 
-      <Paper>
-        <Box sx={{ p: 2 }}>
-          <Typography variant="h6">Best-Selling SKUs</Typography>
+      <Paper sx={{ borderRadius: '10px', overflow: 'hidden' }}>
+        <Box sx={{ px: 2.25, py: 1.75, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Typography variant="subtitle2" sx={{ fontSize: '0.92rem' }}>
+            Best-Selling SKUs
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            Click a row to inspect SKU details
+          </Typography>
         </Box>
         <Divider />
         <TableContainer>
@@ -420,17 +541,20 @@ export default function Dashboard() {
                   hover
                   key={`${row.rank}-${row.sku}-${row.platform}`}
                   onClick={() => setSelectedSku(row.sku)}
+                  selected={selectedSku === row.sku}
                   sx={{ cursor: 'pointer' }}
                 >
-                  <TableCell>{row.rank}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{row.sku}</TableCell>
+                  <TableCell sx={{ color: 'text.secondary', fontWeight: 600 }}>{row.rank}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap', fontFamily: MONO_FONT_FAMILY, fontSize: '0.78rem', fontWeight: 550 }}>
+                    {row.sku}
+                  </TableCell>
                   <TableCell sx={{ minWidth: 220 }}>{row.product_name}</TableCell>
                   <TableCell>{row.platform}</TableCell>
                   <TableCell align="right">{row.qty_sold}</TableCell>
                   <TableCell align="right">{formatMoney(row.revenue)}</TableCell>
                   <TableCell align="right">{formatMoney(row.average_selling_price)}</TableCell>
                   <TableCell align="right">{formatMoney(row.cost_of_goods_sold)}</TableCell>
-                  <TableCell align="right">{formatMoney(row.gross_profit)}</TableCell>
+                  <TableCell align="right" sx={{ fontWeight: 600 }}>{formatMoney(row.gross_profit)}</TableCell>
                   <TableCell align="right">{formatPercent(row.gross_margin_percent)}</TableCell>
                   <TableCell align="right">
                     {row.return_qty} ({formatPercent(row.return_rate_percent)})
@@ -471,78 +595,125 @@ export default function Dashboard() {
         />
       </Paper>
 
-      <Drawer anchor="right" open={Boolean(selectedSku)} onClose={() => setSelectedSku(null)}>
-        <Box sx={{ width: { xs: 360, sm: 520 }, p: 3 }}>
-          {detailQuery.isLoading && <LinearProgress sx={{ mb: 2 }} />}
-          {detailQuery.data && (
-            <Stack spacing={3}>
-              <Box>
-                <Typography variant="h6">{detailQuery.data.product.sku}</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {detailQuery.data.product.product_name}
-                </Typography>
-              </Box>
-              <Grid container spacing={2}>
-                <Grid item xs={6}>
-                  <KpiCard title="Qty Sold" value={String(detailQuery.data.product.qty_sold)} icon={<ShoppingCart />} />
-                </Grid>
-                <Grid item xs={6}>
-                  <KpiCard title="Gross Margin" value={formatPercent(detailQuery.data.product.gross_margin_percent)} icon={<Percent />} />
-                </Grid>
+      <InspectorDrawer
+        open={Boolean(selectedSku)}
+        onClose={() => setSelectedSku(null)}
+        title={detailQuery.data?.product.sku ?? selectedSku ?? 'SKU Details'}
+        subtitle={detailQuery.data?.product.product_name}
+        width={520}
+      >
+        {detailQuery.isLoading && <LinearProgress />}
+        {detailQuery.data && (
+          <Stack spacing={2.5}>
+            <Grid container spacing={1.5}>
+              <Grid item xs={6}>
+                <KpiCard
+                  title="Qty Sold"
+                  value={String(detailQuery.data.product.qty_sold)}
+                  icon={<ShoppingBag size={15} strokeWidth={1.85} />}
+                />
               </Grid>
-              <Box>
-                <Typography variant="subtitle1" gutterBottom>
-                  Platform Split
-                </Typography>
-                <Stack spacing={1}>
-                  {detailQuery.data.platform_breakdown.map((row) => (
-                    <Box key={row.platform} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
-                      <Typography variant="body2">{row.platform}</Typography>
-                      <Typography variant="body2">{row.qty_sold} units / {formatMoney(row.revenue)}</Typography>
+              <Grid item xs={6}>
+                <KpiCard
+                  title="Gross Margin"
+                  value={formatPercent(detailQuery.data.product.gross_margin_percent)}
+                  icon={<Percent size={15} strokeWidth={1.85} />}
+                  tone="success"
+                />
+              </Grid>
+            </Grid>
+
+            <Box>
+              <Typography variant="subtitle2" gutterBottom>
+                Platform Split
+              </Typography>
+              <Stack spacing={0.85}>
+                {detailQuery.data.platform_breakdown.map((row) => (
+                  <Box
+                    key={row.platform}
+                    sx={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 2,
+                      py: 0.65,
+                      borderBottom: `1px solid ${theme.palette.divider}`,
+                    }}
+                  >
+                    <Typography variant="body2" fontWeight={550}>{row.platform}</Typography>
+                    <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                      {row.qty_sold} units · {formatMoney(row.revenue)}
+                    </Typography>
+                  </Box>
+                ))}
+              </Stack>
+            </Box>
+
+            <Box>
+              <Typography variant="subtitle2" gutterBottom>
+                Recent Orders
+              </Typography>
+              <Stack spacing={1}>
+                {detailQuery.data.recent_orders.map((order) => (
+                  <Box
+                    key={`${order.order_id}-${order.external_order_id}`}
+                    sx={{ borderBottom: `1px solid ${theme.palette.divider}`, pb: 1 }}
+                  >
+                    <Typography
+                      variant="body2"
+                      fontWeight={600}
+                      sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.78rem' }}
+                    >
+                      {order.external_order_id}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {order.platform} · {order.customer} · {order.qty} units · {formatMoney(order.revenue)}
+                    </Typography>
+                  </Box>
+                ))}
+              </Stack>
+            </Box>
+
+            <Box>
+              <Typography variant="subtitle2" gutterBottom>
+                Sales Trend
+              </Typography>
+              <Stack spacing={0.75}>
+                {(trendsQuery.data ?? []).slice(-10).map((point) => (
+                  <Box
+                    key={point.date}
+                    sx={{ display: 'grid', gridTemplateColumns: '96px 1fr 36px', gap: 1, alignItems: 'center' }}
+                  >
+                    <Typography variant="caption" sx={{ fontFamily: MONO_FONT_FAMILY }}>
+                      {point.date}
+                    </Typography>
+                    <Box
+                      sx={{
+                        bgcolor: theme.palette.action.hover,
+                        height: 7,
+                        borderRadius: 999,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <Box
+                        sx={{
+                          width: `${Math.min(point.qty_sold * 10, 100)}%`,
+                          height: '100%',
+                          borderRadius: 999,
+                          bgcolor: 'primary.main',
+                        }}
+                      />
                     </Box>
-                  ))}
-                </Stack>
-              </Box>
-              <Box>
-                <Typography variant="subtitle1" gutterBottom>
-                  Recent Orders
-                </Typography>
-                <Stack spacing={1}>
-                  {detailQuery.data.recent_orders.map((order) => (
-                    <Box key={`${order.order_id}-${order.external_order_id}`} sx={{ borderBottom: '1px solid', borderColor: 'divider', pb: 1 }}>
-                      <Typography variant="body2" fontWeight={600}>
-                        {order.external_order_id}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {order.platform} / {order.customer} / {order.qty} units / {formatMoney(order.revenue)}
-                      </Typography>
-                    </Box>
-                  ))}
-                </Stack>
-              </Box>
-              <Box>
-                <Typography variant="subtitle1" gutterBottom>
-                  Sales Trend
-                </Typography>
-                <Stack spacing={0.75}>
-                  {(trendsQuery.data ?? []).slice(-10).map((point) => (
-                    <Box key={point.date} sx={{ display: 'grid', gridTemplateColumns: '110px 1fr auto', gap: 1, alignItems: 'center' }}>
-                      <Typography variant="caption">{point.date}</Typography>
-                      <Box sx={{ bgcolor: 'grey.100', height: 8, borderRadius: 1, overflow: 'hidden' }}>
-                        <Box sx={{ width: `${Math.min(point.qty_sold * 10, 100)}%`, height: '100%', bgcolor: 'primary.main' }} />
-                      </Box>
-                      <Typography variant="caption">{point.qty_sold}</Typography>
-                    </Box>
-                  ))}
-                </Stack>
-              </Box>
-            </Stack>
-          )}
-          {detailQuery.isError && (
-            <Alert severity="error">Failed to load SKU details</Alert>
-          )}
-        </Box>
-      </Drawer>
+                    <Typography variant="caption" align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                      {point.qty_sold}
+                    </Typography>
+                  </Box>
+                ))}
+              </Stack>
+            </Box>
+          </Stack>
+        )}
+        {detailQuery.isError && <Alert severity="error">Failed to load SKU details</Alert>}
+      </InspectorDrawer>
     </Box>
   )
 }

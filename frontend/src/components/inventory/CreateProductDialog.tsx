@@ -368,7 +368,7 @@ export default function CreateProductDialog({ open, onClose, onCreated }: Create
               </Stack>
             </Stack>
 
-            <Paper sx={{ p: 2, mt: 2, bgcolor: 'grey.100' }}>
+            <Paper sx={{ p: 2, mt: 2, bgcolor: 'action.hover' }}>
               <Typography variant="subtitle2" color="text.secondary" gutterBottom>
                 SKU Preview
               </Typography>
