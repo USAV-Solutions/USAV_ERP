@@ -10,6 +10,8 @@ export interface ModuleNavItem {
   keywords?: string
   iconKey:
     | 'dashboard'
+    | 'calendar'
+    | 'mail'
     | 'orbit'
     | 'warehouse'
     | 'scan'
@@ -41,6 +43,8 @@ const nav = (
 
 export const MODULE_NAV_REGISTRY: ModuleNavItem[] = [
   nav('Workspace', 'dashboard', 'dashboard.view', 'dashboard', 'Dashboard', '/', ['ADMIN', 'WAREHOUSE_OP', 'SALES_REP', 'ACCOUNTANT'], 'home overview metrics kpi'),
+  nav('Workspace', 'task_calendar', 'task_calendar.view', 'calendar', 'Task Calendar', '/tasks', ['ADMIN', 'WAREHOUSE_OP', 'PACKER', 'SALES_REP', 'ACCOUNTANT'], 'tasks calendar schedule automation reminders'),
+  nav('Workspace', 'task_calendar', 'task_calendar.view', 'mail', 'Email', '/mail', ['ADMIN', 'WAREHOUSE_OP', 'PACKER', 'SALES_REP', 'ACCOUNTANT'], 'email mail inbox gmail zoho imap focus signal noise'),
   nav('Workspace', 'orbit', 'orbit.view', 'orbit', 'Orbit', '/catalog/listings/graph', ['ADMIN', 'SALES_REP', 'WAREHOUSE_OP'], 'graph listings visual map'),
   nav('Warehouse', 'warehouse', 'warehouse.view', 'warehouse', 'Warehouse Ops', '/warehouse/ops', ['ADMIN', 'WAREHOUSE_OP', 'PACKER'], 'operations stock lookup bins'),
   nav('Warehouse', 'warehouse', 'warehouse.scan', 'scan', 'Scan Barcodes', '/scan', ['ADMIN', 'WAREHOUSE_OP', 'PACKER'], 'scanner barcode warehouse'),

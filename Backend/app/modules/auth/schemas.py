@@ -93,6 +93,44 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class EmailRegisterRequest(BaseModel):
+    """Self-registration request via work email (creates inactive pending account)."""
+    email: str = Field(..., min_length=5, max_length=255)
+    full_name: str = Field(..., min_length=2, max_length=100)
+    password: str = Field(..., min_length=8, max_length=100)
+    department_slug: Optional[str] = None
+    connect_email_sync: bool = False
+    imap_host: Optional[str] = None
+    imap_port: int = Field(default=993, ge=1, le=65535)
+    mail_app_password: Optional[str] = None
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_format(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if "@" not in clean or "." not in clean.split("@")[-1]:
+            raise ValueError("Please enter a valid email address")
+        return clean
+
+
+class EmailRegisterResponse(BaseModel):
+    """Response returned after self-registration."""
+    id: int
+    username: str
+    email: str
+    full_name: str
+    status: str = "PENDING_APPROVAL"
+    email_sync_configured: bool = False
+    message: str
+
+
+class ApproveUserRequest(BaseModel):
+    """Admin payload when approving a pending email-registered user."""
+    role: Optional[UserRole] = None
+    department_id: Optional[int] = None
+    custom_role_id: Optional[int] = None
+
+
 class PasswordChange(BaseModel):
     """Schema for password change request."""
     current_password: str

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
@@ -35,11 +36,15 @@ import {
   Building2,
   ShieldCheck,
   Blocks,
+  Plug,
+  Clock,
   Plus,
   Trash2,
   UserPlus,
   Pencil,
 } from 'lucide-react'
+import ConnectorHubTab from '../../components/admin/ConnectorHubTab'
+import AutomationRulesTab from '../../components/admin/AutomationRulesTab'
 import {
   createDepartment,
   createDepartmentUser,
@@ -64,9 +69,25 @@ export default function OrganizationStudio() {
   const isDark = theme.palette.mode === 'dark'
   const queryClient = useQueryClient()
   const { workspace, refreshWorkspace } = useAuth()
-  const [tab, setTab] = useState(0)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tabParamMap: Record<string, number> = {
+    departments: 0,
+    roles: 1,
+    modules: 2,
+    connectors: 3,
+    automations: 4,
+  }
+  const initialTab = tabParamMap[searchParams.get('tab') || ''] ?? 0
+  const [tab, setTab] = useState(initialTab)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    const param = searchParams.get('tab')
+    if (param && param in tabParamMap) {
+      setTab(tabParamMap[param])
+    }
+  }, [searchParams])
 
   // Department dialog state
   const [deptDialogOpen, setDeptDialogOpen] = useState(false)
@@ -260,10 +281,21 @@ export default function OrganizationStudio() {
 
       {/* Navigation Tabs */}
       <Box sx={{ borderBottom: `1px solid ${theme.palette.divider}` }}>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)}>
+        <Tabs
+          value={tab}
+          onChange={(_, v) => {
+            setTab(v)
+            const keys = ['departments', 'roles', 'modules', 'connectors', 'automations']
+            setSearchParams({ tab: keys[v] || 'departments' }, { replace: true })
+          }}
+          variant="scrollable"
+          scrollButtons="auto"
+        >
           <Tab icon={<Building2 size={15} />} iconPosition="start" label={`Departments (${departmentsQuery.data?.length ?? 0})`} />
           <Tab icon={<ShieldCheck size={15} />} iconPosition="start" label={`Roles & Permissions (${rolesQuery.data?.length ?? 0})`} />
           <Tab icon={<Blocks size={15} />} iconPosition="start" label={`Modules (${modulesQuery.data?.filter((m) => m.is_enabled).length ?? 0}/${modulesQuery.data?.length ?? 0})`} />
+          <Tab icon={<Plug size={15} />} iconPosition="start" label="API & Connectors" />
+          <Tab icon={<Clock size={15} />} iconPosition="start" label="Automations" />
         </Tabs>
       </Box>
 
@@ -442,6 +474,12 @@ export default function OrganizationStudio() {
           ))}
         </Grid>
       )}
+
+      {/* TAB 3: API & CONNECTORS */}
+      {tab === 3 && <ConnectorHubTab />}
+
+      {/* TAB 4: AUTOMATIONS */}
+      {tab === 4 && <AutomationRulesTab />}
 
       {/* DIALOG: CREATE DEPARTMENT */}
       <Dialog open={deptDialogOpen} onClose={() => setDeptDialogOpen(false)} maxWidth="xs" fullWidth>

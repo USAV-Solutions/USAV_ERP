@@ -39,6 +39,7 @@ from app.integrations.ecwid.webhooks import (
     router as ecwid_webhooks_router,
 )
 from app.integrations.ecwid.price_sync import sync_ecwid_price_to_shopify
+from app.modules.orbit_workspace.scheduler import start_orbit_scheduler, stop_orbit_scheduler
 
 
 logging.basicConfig(
@@ -91,10 +92,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
         logger = logging.getLogger(__name__)
         logger.info("Ecwid to Shopify price sync is DISABLED")
 
+    if settings.orbit_scheduler_enabled:
+        start_orbit_scheduler()
+        logger.info("Orbit automation scheduler is ENABLED")
+
     yield
     
     # Shutdown
     print("🛑 Shutting down...")
+    await stop_orbit_scheduler()
     await close_db()
     print("✅ Database connections closed")
 
