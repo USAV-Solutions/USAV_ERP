@@ -47,6 +47,23 @@ except ImportError as e:
     raise
 
 try:
+    from app.models.orbit_core import (
+        AutomationRule,
+        DashboardLayout,
+        DomainEvent,
+        EmailAccount,
+        EmailFilterRule,
+        EmailMessage,
+        ImportJob,
+        IntegrationConnector,
+        TaskItem,
+        WorkspaceTabSession,
+    )
+except ImportError as e:
+    print(f"Failed to import from orbit_core: {e}")
+    raise
+
+try:
     from app.modules.orders.models import (
         IntegrationState,
         IntegrationSyncStatus,
@@ -122,6 +139,17 @@ __all__ = [
     "Permission",
     "RolePermission",
     "ModuleConfig",
+    # Orbit Stage 1 & Mail Models
+    "DashboardLayout",
+    "WorkspaceTabSession",
+    "DomainEvent",
+    "IntegrationConnector",
+    "AutomationRule",
+    "ImportJob",
+    "TaskItem",
+    "EmailAccount",
+    "EmailMessage",
+    "EmailFilterRule",
     # Order Models
     "IntegrationState",
     "IntegrationSyncStatus",

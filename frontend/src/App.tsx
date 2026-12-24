@@ -3,6 +3,8 @@ import { useAuth } from './hooks/useAuth'
 import Login from './pages/Login'
 import SeaTalkCallback from './pages/SeaTalkCallback'
 import Dashboard from './pages/Dashboard'
+import TaskCalendar from './pages/TaskCalendar'
+import OrbitMail from './pages/OrbitMail'
 import WarehouseOps from './pages/WarehouseOps'
 import WarehouseScan from './pages/WarehouseScan'
 import InventoryManagement from './pages/InventoryManagement'
@@ -52,6 +54,8 @@ function App() {
         }
       >
         <Route path="/" element={<HomeRedirect />} />
+        <Route path="/tasks" element={<TaskCalendar />} />
+        <Route path="/mail" element={<OrbitMail />} />
 
         {/* Warehouse & Scanner Routes */}
         <Route element={<RoleGuard allowedRoles={['ADMIN', 'WAREHOUSE_OP', 'PACKER']} />}>

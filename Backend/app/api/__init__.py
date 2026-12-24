@@ -24,6 +24,7 @@ def get_api_router() -> APIRouter:
     )
     from app.modules.purchasing.routes import router as purchasing_router
     from app.modules.organization import organization_router
+    from app.modules.orbit_workspace import orbit_workspace_router
 
     # Create main API router
     api_router = APIRouter()
@@ -48,6 +49,7 @@ def get_api_router() -> APIRouter:
     api_router.include_router(lci_router)
     api_router.include_router(purchasing_router)
     api_router.include_router(organization_router)
+    api_router.include_router(orbit_workspace_router)
 
     return api_router
 

@@ -12,6 +12,8 @@ API composition layer and shared dependency utilities for route-level auth and r
 - Making cross-layer changes here but forgetting migration/frontend alignment.
 - Eagerly importing domain routers inside `app/api/__init__.py` can trigger circular imports when modules import `app.api.deps`; keep router wiring lazy via `get_api_router()`.
 - `deps.py` provides `require_permission(*permission_keys)` alongside legacy `require_roles(...)`; dynamic permission evaluation checks `custom_role_id` first and falls back to `LEGACY_ROLE_PERMISSIONS[user.role]`.
+- `get_api_router()` includes `orbit_workspace_router` for Orbit Stage 1 dashboard layouts/tabs, connectors, CSV bridge, scheduled automations, AI rule drafter, and task calendar endpoints.
+- `deps.py` enforces `organizations.settings_json.session_epoch` against JWT `"se"` claim in `get_current_user()`, allowing `POST /api/v1/auth/sessions/revoke-all` to log out all active sessions immediately without a DB migration.
 
 ## Child Folders
 - `routes/`

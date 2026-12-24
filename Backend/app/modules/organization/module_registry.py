@@ -37,6 +37,17 @@ MODULE_REGISTRY: tuple[ModuleSpec, ...] = (
         default_config={"default_date_window_days": 30},
     ),
     ModuleSpec(
+        key="task_calendar",
+        name="Task Calendar",
+        section="Workspace",
+        description="Unified task schedule, SLA reminders, and scheduled automation triggers.",
+        permissions=(
+            PermissionSpec("task_calendar.view", "View tasks and calendar schedule"),
+            PermissionSpec("task_calendar.manage", "Create, update, and complete tasks"),
+        ),
+        default_config={"default_timezone": "America/Los_Angeles"},
+    ),
+    ModuleSpec(
         key="orbit",
         name="Orbit Catalog Graph",
         section="Workspace",
@@ -129,11 +140,13 @@ MODULE_REGISTRY: tuple[ModuleSpec, ...] = (
         key="admin",
         name="Organization & Administration",
         section="Admin",
-        description="Organization setup, departments, dynamic roles, module tuning, and user management.",
+        description="Organization setup, departments, dynamic roles, API connectors, automations, and user management.",
         permissions=(
             PermissionSpec("users.manage_org", "Manage all users across the organization"),
             PermissionSpec("users.manage_dept", "Manage staff accounts within own department"),
             PermissionSpec("org.admin", "Manage departments, roles, permissions, and modules"),
+            PermissionSpec("connectors.manage", "Manage API connectors and sheet/CSV imports"),
+            PermissionSpec("automations.manage", "Create and manage scheduled automation rules"),
         ),
         default_config={},
     ),
@@ -152,6 +165,8 @@ LEGACY_ROLE_PERMISSIONS: dict[str, set[str]] = {
     "ADMIN": set(ALL_PERMISSION_KEYS),
     "WAREHOUSE_OP": {
         "dashboard.view",
+        "task_calendar.view",
+        "task_calendar.manage",
         "orbit.view",
         "warehouse.view",
         "warehouse.scan",
@@ -161,6 +176,7 @@ LEGACY_ROLE_PERMISSIONS: dict[str, set[str]] = {
         "purchasing.view",
     },
     "PACKER": {
+        "task_calendar.view",
         "warehouse.view",
         "warehouse.scan",
         "warehouse.eod",
@@ -168,6 +184,8 @@ LEGACY_ROLE_PERMISSIONS: dict[str, set[str]] = {
     },
     "SALES_REP": {
         "dashboard.view",
+        "task_calendar.view",
+        "task_calendar.manage",
         "orbit.view",
         "orbit.edit",
         "inventory.view",
@@ -183,6 +201,7 @@ LEGACY_ROLE_PERMISSIONS: dict[str, set[str]] = {
     },
     "ACCOUNTANT": {
         "dashboard.view",
+        "task_calendar.view",
         "accounting.view",
         "accounting.convert",
     },

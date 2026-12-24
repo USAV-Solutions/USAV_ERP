@@ -3,20 +3,30 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   Avatar,
   Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   Drawer,
   IconButton,
   ListItemIcon,
   Menu,
   MenuItem,
+  TextField,
+  Alert,
   Tooltip,
   Typography,
   alpha,
   useTheme,
 } from '@mui/material'
+import axiosClient from '../../api/axiosClient'
 import {
   Orbit,
   LayoutDashboard,
+  CalendarClock,
+  Mail,
   Warehouse,
   ScanBarcode,
   Camera,
@@ -39,6 +49,7 @@ import {
   PanelLeftOpen,
   Menu as MenuIcon,
   LogOut,
+  KeyRound,
   ChevronRight,
   ChevronsUpDown,
 } from 'lucide-react'
@@ -49,6 +60,9 @@ import { MODULE_NAV_REGISTRY, ModuleNavItem, SECTION_ORDER } from '../../config/
 import GlobalTrackingChip from '../tracking/GlobalTrackingChip'
 import GlobalFbaImportChip from '../fba/GlobalFbaImportChip'
 import CommandPalette, { CommandItem } from './CommandPalette'
+import { OrbitTabsProvider } from '../../context/OrbitTabsContext'
+import OrbitTabBar from '../shell/OrbitTabBar'
+import MobileBottomNav from '../shell/MobileBottomNav'
 
 const SIDEBAR_WIDTH = 240
 const SIDEBAR_COLLAPSED_WIDTH = 62
@@ -56,6 +70,8 @@ const SIDEBAR_STORAGE_KEY = 'usav_sidebar_collapsed'
 
 const ICON_MAP: Record<ModuleNavItem['iconKey'], React.ReactNode> = {
   dashboard: <LayoutDashboard size={16} strokeWidth={1.75} />,
+  calendar: <CalendarClock size={16} strokeWidth={1.75} />,
+  mail: <Mail size={16} strokeWidth={1.75} />,
   orbit: <Orbit size={16} strokeWidth={1.75} />,
   warehouse: <Warehouse size={16} strokeWidth={1.75} />,
   scan: <ScanBarcode size={16} strokeWidth={1.75} />,
@@ -85,6 +101,11 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
   const [userMenuAnchor, setUserMenuAnchor] = useState<null | HTMLElement>(null)
+  const [pwdDialogOpen, setPwdDialogOpen] = useState(false)
+  const [currPwd, setCurrPwd] = useState('')
+  const [newPwd, setNewPwd] = useState('')
+  const [newPwdConfirm, setNewPwdConfirm] = useState('')
+  const [pwdMsg, setPwdMsg] = useState<{ severity: 'success' | 'error'; text: string } | null>(null)
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false
     return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true'
@@ -156,6 +177,31 @@ export default function Layout() {
     navigate('/login')
   }
 
+  const handleChangeOwnPassword = async () => {
+    setPwdMsg(null)
+    if (newPwd.length < 8) {
+      setPwdMsg({ severity: 'error', text: 'New password must be at least 8 characters.' })
+      return
+    }
+    if (newPwd !== newPwdConfirm) {
+      setPwdMsg({ severity: 'error', text: 'New passwords do not match.' })
+      return
+    }
+    try {
+      await axiosClient.post('/auth/me/change-password', {
+        current_password: currPwd,
+        new_password: newPwd,
+        new_password_confirm: newPwdConfirm,
+      })
+      setPwdMsg({ severity: 'success', text: 'Password updated successfully.' })
+      setCurrPwd('')
+      setNewPwd('')
+      setNewPwdConfirm('')
+    } catch (err: any) {
+      setPwdMsg({ severity: 'error', text: err?.response?.data?.detail || 'Failed to change password.' })
+    }
+  }
+
   const sidebarWidth = collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH
 
   const renderSidebarContent = (isMobileDrawer = false) => {
@@ -197,28 +243,28 @@ export default function Layout() {
                 sx={{
                   fontStyle: 'italic',
                   fontWeight: 900,
-                  fontSize: '1.28rem',
-                  letterSpacing: '0.03em',
+                  fontSize: '1.22rem',
+                  letterSpacing: '0.02em',
                   color: theme.palette.primary.main,
                   lineHeight: 1,
                 }}
               >
-                USAV
+                Orbit
               </Typography>
               <Typography
+                noWrap
                 sx={{
                   fontSize: '0.62rem',
-                  fontWeight: 700,
-                  letterSpacing: '0.2em',
-                  textTransform: 'uppercase',
+                  fontWeight: 500,
+                  letterSpacing: '0.02em',
                   color: theme.palette.text.secondary,
                 }}
               >
-                solutions
+                by USAV Solutions
               </Typography>
             </Box>
           ) : (
-            <Tooltip title="USAV Solutions" placement="right">
+            <Tooltip title="Orbit by USAV Solutions" placement="right">
               <Box
                 onClick={() => navigate('/')}
                 sx={{
@@ -236,7 +282,7 @@ export default function Layout() {
                   fontSize: '0.88rem',
                 }}
               >
-                U
+                O
               </Box>
             </Tooltip>
           )}
@@ -532,6 +578,7 @@ export default function Layout() {
   }
 
   return (
+    <OrbitTabsProvider>
     <Box
       sx={{
         display: 'flex',
@@ -683,6 +730,9 @@ export default function Layout() {
           </Box>
         </Box>
 
+        {/* Browser-like Multi-Tab Bar (Desktop) */}
+        <OrbitTabBar onNewTabClick={() => setCommandOpen(true)} />
+
         {/* Scrollable Page Content */}
         <Box
           component="main"
@@ -690,11 +740,15 @@ export default function Layout() {
             flex: 1,
             overflowY: 'auto',
             p: { xs: 2, sm: 2.5, md: 3 },
+            pb: { xs: 10, sm: 2.5, md: 3 },
           }}
         >
           <Outlet />
         </Box>
       </Box>
+
+      {/* Mobile Thumb-Zone Bottom Nav */}
+      <MobileBottomNav onOpenMenu={() => setMobileOpen(true)} />
 
       {/* Account Menu */}
       <Menu
@@ -725,6 +779,18 @@ export default function Layout() {
           </ListItemIcon>
           {mode === 'dark' ? 'Light Mode' : 'Dark Mode'}
         </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setPwdMsg(null)
+            setPwdDialogOpen(true)
+            setUserMenuAnchor(null)
+          }}
+        >
+          <ListItemIcon sx={{ minWidth: '28px !important', color: 'text.secondary' }}>
+            <KeyRound size={15} strokeWidth={1.75} />
+          </ListItemIcon>
+          Change Password
+        </MenuItem>
         <MenuItem onClick={handleLogout} sx={{ color: 'error.main' }}>
           <ListItemIcon sx={{ minWidth: '28px !important', color: 'error.main' }}>
             <LogOut size={15} strokeWidth={1.75} />
@@ -732,6 +798,44 @@ export default function Layout() {
           Sign Out
         </MenuItem>
       </Menu>
+
+      {/* Self-Service Change Password Dialog */}
+      <Dialog open={pwdDialogOpen} onClose={() => setPwdDialogOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Change Password</DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: '12px !important' }}>
+          {pwdMsg && <Alert severity={pwdMsg.severity}>{pwdMsg.text}</Alert>}
+          <TextField
+            size="small"
+            label="Current Password"
+            type="password"
+            value={currPwd}
+            onChange={(e) => setCurrPwd(e.target.value)}
+            fullWidth
+          />
+          <TextField
+            size="small"
+            label="New Password (min 8)"
+            type="password"
+            value={newPwd}
+            onChange={(e) => setNewPwd(e.target.value)}
+            fullWidth
+          />
+          <TextField
+            size="small"
+            label="Confirm New Password"
+            type="password"
+            value={newPwdConfirm}
+            onChange={(e) => setNewPwdConfirm(e.target.value)}
+            fullWidth
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPwdDialogOpen(false)}>Close</Button>
+          <Button variant="contained" onClick={handleChangeOwnPassword}>
+            Update Password
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Global Command Palette */}
       <CommandPalette
@@ -744,5 +848,6 @@ export default function Layout() {
         onLogout={handleLogout}
       />
     </Box>
+    </OrbitTabsProvider>
   )
 }

@@ -17,11 +17,14 @@ Backend
     - models
     - modules
       - auth
+      - catalog_dedup
       - inventory
         - routes
         - schemas
+      - orbit_workspace
       - orders
         - schemas
+      - organization
       - purchasing
         - schemas
       - sync

@@ -34,7 +34,6 @@ import {
   Delete,
   Lock,
   CheckCircle,
-  Cancel,
 } from '@mui/icons-material'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axiosClient from '../api/axiosClient'
@@ -100,6 +99,7 @@ export default function UserManagement() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [revokeDialogOpen, setRevokeDialogOpen] = useState(false)
   const [selectedUser, setSelectedUser] = useState<User | null>(null)
   const [formData, setFormData] = useState<UserFormData>(initialFormData)
   const [newPassword, setNewPassword] = useState('')
@@ -273,21 +273,66 @@ export default function UserManagement() {
     toggleActiveMutation.mutate({ id: user.id, isActive: !user.is_active })
   }
 
+  const revokeAllMutation = useMutation({
+    mutationFn: async () => {
+      const response = await axiosClient.post('/auth/sessions/revoke-all')
+      return response.data
+    },
+    onSuccess: () => {
+      localStorage.removeItem('access_token')
+      localStorage.removeItem('user')
+      window.location.href = '/login'
+    },
+    onError: (error: any) => {
+      showNotification(error.response?.data?.detail || 'Failed to log out all sessions', 'error')
+    },
+  })
+
+  const approveMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const response = await axiosClient.post(`/auth/users/${id}/approve`, {})
+      return response.data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] })
+      showNotification('User approved and activated', 'success')
+    },
+    onError: (error: any) => {
+      showNotification(error.response?.data?.detail || 'Failed to approve user', 'error')
+    },
+  })
+
   const users: User[] = usersData || []
+  const pendingUsers = users.filter((u) => !u.is_active)
 
   return (
     <Box>
       {/* Header */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 1.5 }}>
         <Typography variant="h4">User Management</Typography>
-        <Button
-          variant="contained"
-          startIcon={<Add />}
-          onClick={handleOpenCreateDialog}
-        >
-          Add User
-        </Button>
+        <Box sx={{ display: 'flex', gap: 1.25 }}>
+          <Button
+            variant="outlined"
+            color="warning"
+            onClick={() => setRevokeDialogOpen(true)}
+          >
+            Log Out All Sessions
+          </Button>
+          <Button
+            variant="contained"
+            startIcon={<Add />}
+            onClick={handleOpenCreateDialog}
+          >
+            Add User
+          </Button>
+        </Box>
       </Box>
+
+      {pendingUsers.length > 0 && (
+        <Alert severity="warning" sx={{ mb: 2, borderRadius: '8px' }}>
+          {pendingUsers.length} account(s) are inactive or pending administrator approval. Review their role and click <strong>Approve</strong> to grant access.
+        </Alert>
+      )}
 
       {/* Users Table */}
       <Paper>
@@ -348,15 +393,27 @@ export default function UserManagement() {
                       />
                     </TableCell>
                     <TableCell align="center">
-                      <Tooltip title={user.is_active ? 'Active - Click to deactivate' : 'Inactive - Click to activate'}>
-                        <IconButton
+                      {!user.is_active ? (
+                        <Button
                           size="small"
-                          onClick={() => handleToggleActive(user)}
-                          color={user.is_active ? 'success' : 'default'}
+                          variant="contained"
+                          color="success"
+                          onClick={() => approveMutation.mutate(user.id)}
+                          disabled={approveMutation.isPending}
                         >
-                          {user.is_active ? <CheckCircle /> : <Cancel />}
-                        </IconButton>
-                      </Tooltip>
+                          Approve
+                        </Button>
+                      ) : (
+                        <Tooltip title="Active - Click to deactivate">
+                          <IconButton
+                            size="small"
+                            onClick={() => handleToggleActive(user)}
+                            color="success"
+                          >
+                            <CheckCircle />
+                          </IconButton>
+                        </Tooltip>
+                      )}
                     </TableCell>
                     <TableCell>
                       {user.last_login
@@ -527,6 +584,27 @@ export default function UserManagement() {
             disabled={deleteUserMutation.isPending}
           >
             {deleteUserMutation.isPending ? 'Deleting...' : 'Delete User'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Log Out All Sessions Confirmation Dialog */}
+      <Dialog open={revokeDialogOpen} onClose={() => setRevokeDialogOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Log Out All Sessions?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary">
+            This immediately revokes every active browser and mobile session (including yours) so all users must sign in fresh with their email and password.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRevokeDialogOpen(false)}>Cancel</Button>
+          <Button
+            variant="contained"
+            color="warning"
+            disabled={revokeAllMutation.isPending}
+            onClick={() => revokeAllMutation.mutate()}
+          >
+            Log Out Everyone
           </Button>
         </DialogActions>
       </Dialog>

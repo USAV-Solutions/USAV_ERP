@@ -178,6 +178,19 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model_name: str = "gemini-2.5-flash"
 
+    # Orbit Stage 1 scheduled automation runner
+    orbit_scheduler_enabled: bool = True
+    orbit_scheduler_poll_seconds: int = 60
+
+    # Orbit Mail OAuth integrations (optional; IMAP works without OAuth apps)
+    google_mail_client_id: str = ""
+    google_mail_client_secret: str = ""
+    google_mail_redirect_uri: str = ""
+    zoho_mail_client_id: str = ""
+    zoho_mail_client_secret: str = ""
+    zoho_mail_redirect_uri: str = ""
+    orbit_frontend_base_url: str = ""
+
     # Product Images
     product_images_path: str = "/mnt/product_images"
     listing_public_base_url: str = ""

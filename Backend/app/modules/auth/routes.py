@@ -3,7 +3,7 @@ Authentication API endpoints.
 Handles login, token generation, and user management.
 """
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Optional
 import logging
 
@@ -11,15 +11,23 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import AdminUser, CurrentUser
+from app.api.deps import AdminUser, CurrentUser, get_org_session_epoch
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.models import User, UserRole
+from app.models.orbit_core import DomainEvent, EmailAccount, TaskItem
+from app.models.organization import Department
+from app.modules.orbit_workspace.mail_service import encrypt_secret
+from app.modules.organization.service import ensure_default_org_seeded
 from app.repositories.user import UserRepository
 from app.modules.auth.schemas import (
+    ApproveUserRequest,
+    EmailRegisterRequest,
+    EmailRegisterResponse,
     PaginatedResponse,
     PasswordChange,
     SeaTalkAppTokenResponse,
@@ -135,36 +143,219 @@ async def login_for_access_token(
     """
     OAuth2 compatible token login.
     
-    Authenticate with username and password, receive JWT access token.
+    Authenticate with email or username and password, receive JWT access token.
     """
     repo = UserRepository(db)
-    user = await repo.get_by_username(form_data.username)
+    user = await repo.get_by_username_or_email(form_data.username)
     
     if not user or not verify_password(form_data.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
+            detail="Incorrect email/username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
     
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is disabled",
+            detail="User account is pending administrator approval or disabled",
         )
     
     # Update last login timestamp
     user.last_login = datetime.now()
     await db.flush()
     
-    # Create access token
+    # Create access token bound to current organization session epoch
+    current_epoch = await get_org_session_epoch(db, user.organization_id)
     access_token = create_access_token(
         subject=user.id,
         role=user.role.value,
-        extra_data={"username": user.username},
+        extra_data={"username": user.username, "se": current_epoch},
     )
     
     return Token(access_token=access_token, token_type="bearer")
+
+
+@router.post("/sessions/revoke-all")
+async def revoke_all_sessions(
+    current_user: AdminUser,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """
+    Immediately log out every active session across all browsers/devices by
+    bumping organizations.settings_json.session_epoch.
+    """
+    org = await ensure_default_org_seeded(db)
+    settings_copy = dict(org.settings_json or {})
+    new_epoch = int(settings_copy.get("session_epoch", 1)) + 1
+    settings_copy["session_epoch"] = new_epoch
+    settings_copy["sessions_revoked_at"] = datetime.now(timezone.utc).isoformat()
+    org.settings_json = settings_copy
+
+    db.add(
+        DomainEvent(
+            organization_id=org.id,
+            module_key="admin",
+            event_type="auth.sessions_revoked_all",
+            entity_type="organization",
+            entity_id=str(org.id),
+            severity="WARNING",
+            title=f"All active sessions logged out by {current_user.username}",
+            summary_json={"session_epoch": new_epoch, "triggered_by": current_user.username},
+        )
+    )
+    await db.flush()
+    return {
+        "status": "REVOKED",
+        "session_epoch": new_epoch,
+        "message": "All active sessions have been logged out.",
+    }
+
+
+def _infer_imap_host(email_addr: str, explicit_host: Optional[str]) -> Optional[str]:
+    if explicit_host and explicit_host.strip():
+        return explicit_host.strip()
+    domain = email_addr.split("@")[-1].lower() if "@" in email_addr else ""
+    if "gmail." in domain or "googlemail." in domain:
+        return "imap.gmail.com"
+    if "zoho." in domain or "usavshop.com" in domain:
+        return "imap.zoho.com"
+    if any(k in domain for k in ("outlook.", "hotmail.", "live.", "office365.")):
+        return "outlook.office365.com"
+    return None
+
+
+@router.get("/departments-public")
+async def list_public_departments(db: AsyncSession = Depends(get_db)) -> list[dict[str, str]]:
+    """Return active department names/slugs for the self-registration dropdown."""
+    org = await ensure_default_org_seeded(db)
+    rows = (
+        await db.execute(
+            select(Department)
+            .where(Department.organization_id == org.id, Department.is_active.is_(True))
+            .order_by(Department.name.asc())
+        )
+    ).scalars().all()
+    return [{"slug": d.slug, "name": d.name} for d in rows]
+
+
+@router.post("/register", response_model=EmailRegisterResponse, status_code=status.HTTP_201_CREATED)
+async def register_with_email(
+    payload: EmailRegisterRequest,
+    db: AsyncSession = Depends(get_db),
+) -> EmailRegisterResponse:
+    """
+    Self-register a new individual user account via email.
+    Accounts start inactive (PENDING_APPROVAL) until an Administrator approves them.
+    Optionally binds a personal encrypted IMAP email account for auto-sync.
+    """
+    repo = UserRepository(db)
+    email = payload.email.strip().lower()
+
+    if await repo.email_exists(email):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"An account with email '{email}' is already registered.",
+        )
+
+    org = await ensure_default_org_seeded(db)
+    dept_id: Optional[int] = None
+    if payload.department_slug:
+        dept = (
+            await db.execute(
+                select(Department).where(
+                    Department.organization_id == org.id,
+                    Department.slug == payload.department_slug.strip().lower(),
+                )
+            )
+        ).scalar_one_or_none()
+        if dept:
+            dept_id = dept.id
+
+    username = await _generate_unique_username(
+        email=email,
+        full_name=payload.full_name,
+        seatalk_id=f"email_{secrets.token_hex(4)}",
+        repo=repo,
+    )
+
+    user = User(
+        username=username,
+        email=email,
+        full_name=payload.full_name.strip(),
+        hashed_password=get_password_hash(payload.password),
+        role=UserRole.WAREHOUSE_OP,
+        organization_id=org.id,
+        department_id=dept_id,
+        is_active=False,
+        is_superuser=False,
+    )
+    db.add(user)
+    await db.flush()
+
+    email_sync_configured = False
+    if payload.connect_email_sync and payload.mail_app_password:
+        host = _infer_imap_host(email, payload.imap_host)
+        if not host:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please specify an IMAP Host for this email provider.",
+            )
+        db.add(
+            EmailAccount(
+                organization_id=org.id,
+                user_id=user.id,
+                provider="IMAP",
+                email_address=email,
+                display_name=user.full_name or email,
+                imap_host=host,
+                imap_port=payload.imap_port,
+                imap_username=email,
+                imap_password_enc=encrypt_secret(payload.mail_app_password),
+                is_active=True,
+                last_sync_status="CONNECTED",
+            )
+        )
+        email_sync_configured = True
+
+    db.add(
+        DomainEvent(
+            organization_id=org.id,
+            module_key="admin",
+            event_type="auth.registration_pending",
+            entity_type="user",
+            entity_id=str(user.id),
+            severity="WARNING",
+            title=f"Approval Needed: {user.full_name} ({email})",
+            summary_json={"email": email, "username": username, "email_sync_configured": email_sync_configured},
+        )
+    )
+    db.add(
+        TaskItem(
+            organization_id=org.id,
+            title=f"Approve new user: {user.full_name} ({email})",
+            description="Review role and department assignment in User Management before activating.",
+            module_key="admin",
+            status="TODO",
+            priority="HIGH",
+            source_type="AGENT",
+            linked_entity_type="user",
+            linked_entity_id=str(user.id),
+            action_url="/admin/users",
+        )
+    )
+    await db.flush()
+    await db.refresh(user)
+
+    return EmailRegisterResponse(
+        id=user.id,
+        username=user.username,
+        email=email,
+        full_name=user.full_name or "",
+        status="PENDING_APPROVAL",
+        email_sync_configured=email_sync_configured,
+        message="Account created and awaiting administrator approval. You can sign in once approved.",
+    )
 
 
 @router.get("/me", response_model=UserResponse)
@@ -379,11 +570,12 @@ async def seatalk_callback(
     await db.flush()
     
     logger.info(f"Generating access token for user: {user.username} (ID: {user.id})")
-    # Create access token
+    # Create access token bound to current organization session epoch
+    current_epoch = await get_org_session_epoch(db, user.organization_id)
     access_token = create_access_token(
         subject=user.id,
         role=user.role.value,
-        extra_data={"username": user.username},
+        extra_data={"username": user.username, "se": current_epoch},
     )
     
     logger.info("SeaTalk login successful")
@@ -564,5 +756,46 @@ async def activate_user(
         )
     
     user = await repo.update(user, {"is_active": True})
+    return UserResponse.model_validate(user)
+
+
+@router.post("/users/{user_id}/approve", response_model=UserResponse)
+async def approve_user(
+    user_id: int,
+    payload: ApproveUserRequest,
+    current_user: AdminUser,
+    db: AsyncSession = Depends(get_db),
+):
+    """Approve a pending email-registered user account and optionally assign role/department."""
+    repo = UserRepository(db)
+    user = await repo.get(user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User {user_id} not found",
+        )
+    updates: dict = {"is_active": True}
+    if payload.role is not None:
+        updates["role"] = payload.role
+    if payload.department_id is not None:
+        updates["department_id"] = payload.department_id
+    if payload.custom_role_id is not None:
+        updates["custom_role_id"] = payload.custom_role_id
+    user = await repo.update(user, updates)
+
+    if user.organization_id:
+        db.add(
+            DomainEvent(
+                organization_id=user.organization_id,
+                module_key="admin",
+                event_type="auth.user_approved",
+                entity_type="user",
+                entity_id=str(user.id),
+                severity="INFO",
+                title=f"Approved user: {user.full_name or user.username} ({user.email or ''})",
+                summary_json={"approved_by": current_user.username, "role": user.role.value if hasattr(user.role, "value") else str(user.role)},
+            )
+        )
+        await db.flush()
     return UserResponse.model_validate(user)
 
