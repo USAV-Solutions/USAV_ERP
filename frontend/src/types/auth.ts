@@ -5,6 +5,10 @@ export interface User {
   username: string
   role: UserRole
   is_active: boolean
+  is_superuser?: boolean
+  organization_id?: number | null
+  department_id?: number | null
+  custom_role_id?: number | null
 }
 
 export interface AuthResponse {

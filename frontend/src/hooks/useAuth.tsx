@@ -1,15 +1,20 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
 import axios from 'axios'
 import { User, UserRole, LoginCredentials, AuthResponse } from '../types/auth'
+import { fetchMyWorkspace, WorkspaceContext } from '../api/organization'
 
 interface AuthContextType {
   user: User | null
+  workspace: WorkspaceContext | null
   isAuthenticated: boolean
   isLoading: boolean
   login: (credentials: LoginCredentials) => Promise<void>
   loginWithToken: (token: string) => Promise<void>
   logout: () => void
   hasRole: (roles: UserRole[]) => boolean
+  hasPermission: (permission: string) => boolean
+  hasModule: (moduleKey: string) => boolean
+  refreshWorkspace: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -33,13 +38,26 @@ function decodeToken(token: string): { sub: string; role: UserRole; username?: s
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
+  const [workspace, setWorkspace] = useState<WorkspaceContext | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
   const clearAuth = () => {
     localStorage.removeItem('access_token')
     localStorage.removeItem('user')
     setUser(null)
+    setWorkspace(null)
   }
+
+  const refreshWorkspace = useCallback(async () => {
+    const token = localStorage.getItem('access_token')
+    if (!token) return
+    try {
+      const ws = await fetchMyWorkspace()
+      setWorkspace(ws)
+    } catch {
+      // Gracefully ignore if backend hasn't migrated /org/me/workspace yet
+    }
+  }, [])
 
   const persistDecodedUser = (token: string) => {
     const decoded = decodeToken(token)
@@ -94,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })
         setUser(response.data)
         localStorage.setItem('user', JSON.stringify(response.data))
+        await refreshWorkspace()
       } catch {
         clearAuth()
       } finally {
@@ -102,10 +121,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     void bootstrapAuth()
-  }, [])
+  }, [refreshWorkspace])
 
   const login = async (credentials: LoginCredentials) => {
-    // FastAPI expects form data for OAuth2
     const formData = new URLSearchParams()
     formData.append('username', credentials.username)
     formData.append('password', credentials.password)
@@ -119,32 +137,61 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { access_token } = response.data
     localStorage.setItem('access_token', access_token)
     persistDecodedUser(access_token)
+    await refreshWorkspace()
   }
 
   const loginWithToken = async (token: string) => {
     localStorage.setItem('access_token', token)
     persistDecodedUser(token)
+    await refreshWorkspace()
   }
 
   const logout = () => {
     clearAuth()
   }
 
-  const hasRole = (roles: UserRole[]) => {
-    if (!user) return false
-    return roles.includes(user.role)
-  }
+  const hasRole = useCallback(
+    (roles: UserRole[]) => {
+      if (!user) return false
+      return roles.includes(user.role)
+    },
+    [user]
+  )
+
+  const hasPermission = useCallback(
+    (permission: string) => {
+      if (!user) return false
+      if (user.is_superuser || user.role === 'ADMIN') return true
+      if (workspace) {
+        return workspace.permissions.includes(permission)
+      }
+      return false
+    },
+    [user, workspace]
+  )
+
+  const hasModule = useCallback(
+    (moduleKey: string) => {
+      if (!workspace) return true
+      return workspace.enabled_modules.includes(moduleKey)
+    },
+    [workspace]
+  )
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        workspace,
         isAuthenticated: !!user,
         isLoading,
         login,
         loginWithToken,
         logout,
         hasRole,
+        hasPermission,
+        hasModule,
+        refreshWorkspace,
       }}
     >
       {children}

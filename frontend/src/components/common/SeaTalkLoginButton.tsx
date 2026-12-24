@@ -62,6 +62,17 @@ export default function SeaTalkLoginButton({
     document.body.appendChild(script)
   }, [appId, redirectUri])
 
+  // Re-initialize the SDK button whenever theme/size/copywriting changes
+  useEffect(() => {
+    if (!sdkLoaded) return
+    const buttonContainer = document.getElementById('seatalk_login_button')
+    if (!buttonContainer) return
+
+    buttonContainer.innerHTML = ''
+    setButtonReady(false)
+    window.dispatchEvent(new Event('load'))
+  }, [sdkLoaded, theme, size, copywriting, align])
+
   useEffect(() => {
     if (!sdkLoaded) return
 
@@ -88,8 +99,6 @@ export default function SeaTalkLoginButton({
 
     observer.observe(buttonContainer, { childList: true, subtree: true })
 
-    // Safety timeout: if the SDK never renders (blocked CDN, SeaTalk WebView
-    // quirk, etc.) we show the container anyway after SDK_RENDER_TIMEOUT_MS.
     const timeout = window.setTimeout(() => {
       if (!hasRenderedButton()) {
         setButtonReady(true)
@@ -101,7 +110,7 @@ export default function SeaTalkLoginButton({
       observer.disconnect()
       window.clearTimeout(timeout)
     }
-  }, [sdkLoaded])
+  }, [sdkLoaded, theme])
 
   if (!appId || !redirectUri) {
     return null
@@ -131,7 +140,24 @@ export default function SeaTalkLoginButton({
         We overlay the loading spinner on top of the container instead of
         hiding the container while waiting.
       */}
-      <Box sx={{ position: 'relative', minHeight: 44 }}>
+      <Box
+        sx={{
+          position: 'relative',
+          minHeight: 44,
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          '& #seatalk_login_button': {
+            display: 'flex',
+            justifyContent: 'center',
+            width: '100%',
+          },
+          '& #seatalk_login_button > *': {
+            borderRadius: '8px',
+            overflow: 'hidden',
+          },
+        }}
+      >
         {/* SDK button target — always in the visible layout */}
         <div
           id="seatalk_login_button"

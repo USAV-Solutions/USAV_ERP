@@ -257,7 +257,7 @@ export default function PhotoStationDiagnostics() {
   return (
     <Box sx={{ p: { xs: 2, md: 3 } }}>
       {/* Top Banner & Path */}
-      <Paper elevation={0} sx={{ p: 2.5, mb: 3, bgcolor: 'background.paper', borderRadius: 2, border: '1px solid #e0e0e0' }}>
+      <Paper elevation={0} sx={{ p: 2.5, mb: 3, bgcolor: 'background.paper', borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
           <Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -485,7 +485,7 @@ export default function PhotoStationDiagnostics() {
                         {res.sku_on_slip && <Chip label={`SKU: ${res.sku_on_slip}`} size="small" variant="outlined" />}
                       </Box>
 
-                      <Box sx={{ p: 1.5, bgcolor: 'background.default', borderRadius: 1.5, border: '1px solid #e0e0e0' }}>
+                      <Box sx={{ p: 1.5, bgcolor: 'background.default', borderRadius: 1.5, border: '1px solid', borderColor: 'divider' }}>
                         <Typography variant="caption" color="primary.main" fontWeight="bold" display="block">
                           AI VISUAL PHYSICAL ITEM IDENTIFICATION:
                         </Typography>

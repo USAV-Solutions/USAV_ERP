@@ -190,7 +190,7 @@ function ExpandedRow({
 
   return (
     <TableRow>
-      <TableCell colSpan={8} sx={{ py: 0, bgcolor: 'grey.50' }}>
+      <TableCell colSpan={8} sx={{ py: 0, bgcolor: 'action.hover' }}>
         <Box sx={{ py: 2, px: 4 }}>
           <Box sx={{ mb: 2 }}>
             <Typography variant="h6" sx={{ mb: 0.5 }}>
