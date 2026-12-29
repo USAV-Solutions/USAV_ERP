@@ -104,8 +104,9 @@ export default function OrderItemsPanel({ orderId, headerAction }: OrderItemsPan
       <Stack
         direction="row"
         spacing={2}
+        useFlexGap
         alignItems="center"
-        sx={{ mb: 1.25, flexWrap: 'nowrap', overflow: 'hidden' }}
+        sx={{ mb: 1.25, flexWrap: 'wrap' }}
       >
         <Box sx={{ minWidth: 140, maxWidth: 220, flexShrink: 1, overflow: 'hidden' }}>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
@@ -190,15 +191,24 @@ export default function OrderItemsPanel({ orderId, headerAction }: OrderItemsPan
               .join(', ') || '—'}
           </Typography>
         </Box>
+      </Stack>
+      <Stack
+        direction="row"
+        spacing={2}
+        useFlexGap
+        alignItems="center"
+        flexWrap="wrap"
+        sx={{ mb: 1 }}
+      >
+        <Typography variant="subtitle2">
+          Line Items
+        </Typography>
         {headerAction && (
-          <Box sx={{ marginLeft: 'auto', flexShrink: 0 }}>
+          <Box>
             {headerAction}
           </Box>
         )}
       </Stack>
-      <Typography variant="subtitle2" sx={{ mb: 1 }}>
-        Line Items
-      </Typography>
       <Table size="small">
         <TableHead>
           <TableRow>

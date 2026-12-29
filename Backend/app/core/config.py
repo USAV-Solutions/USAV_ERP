@@ -173,6 +173,17 @@ class Settings(BaseSettings):
     walmart_client_id: str = ""
     walmart_client_secret: str = ""
     walmart_api_base_url: str = "https://marketplace.walmartapis.com"
+
+    # UPS / FedEx / ShipStation v2 Integration
+    ups_client_id: str = ""
+    ups_client_secret: str = ""
+    ups_env: Literal["production", "sandbox"] = "production"
+    fedex_client_id: str = ""
+    fedex_client_secret: str = ""
+    fedex_env: Literal["production", "sandbox"] = "production"
+    shipstation_api_key: str = ""
+    shipstation_api_base_url: str = "https://api.shipstation.com/v2"
+    shipstation_default_warehouse_id: str = "se-170548"
     
     # Google AISTUDIO
     gemini_api_key: str = ""

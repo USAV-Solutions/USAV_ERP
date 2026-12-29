@@ -1,7 +1,7 @@
 # Backend\app\integrations
 
 ## What This Folder Does
-External system adapters and normalization clients (Amazon/eBay/Ecwid/Shopify/Walmart/Zoho).
+External system adapters and normalization clients (Amazon/Carriers/eBay/Ecwid/ShipStation/Shopify/Walmart/Zoho).
 
 ## Typical Contents
 - Python modules, schemas, or support assets scoped to this domain.
@@ -17,8 +17,10 @@ External system adapters and normalization clients (Amazon/eBay/Ecwid/Shopify/Wa
 
 ## Child Folders
 - `amazon/`
+- `carriers/`
 - `ebay/`
 - `ecwid/`
+- `shipstation/`
 - `shopify/`
 - `walmart/`
 - `zoho/`

@@ -157,12 +157,22 @@ export const ORDERS = {
 // Tracking status scraper (parcelsapp.com) – Backend app/modules/tracking
 export const TRACKING = {
   ELIGIBLE: '/tracking/eligible',
+  LOOKUP: (trackingNumber: string) => `/tracking/lookup/${encodeURIComponent(trackingNumber)}`,
   SYNC_START: '/tracking/sync/start',
   SYNC_STATUS: '/tracking/sync/status',
   SYNC_PROBE: '/tracking/sync/probe',
   SYNC_RESUME: '/tracking/sync/resume',
   SYNC_ABORT: '/tracking/sync/abort',
   SYNC_AUTO_PROBE: '/tracking/sync/auto-probe',
+}
+
+// ShipStation v2 shipping rates, label purchase & void – Backend app/modules/shipping
+export const SHIPPING = {
+  STATUS: '/shipping/status',
+  CARRIERS: '/shipping/carriers',
+  ORDER_RATES: (orderId: number) => `/shipping/orders/${orderId}/rates`,
+  ORDER_BUY_LABEL: (orderId: number) => `/shipping/orders/${orderId}/labels`,
+  ORDER_VOID_LABEL: (orderId: number) => `/shipping/orders/${orderId}/labels/void`,
 }
 
 export const FBA = {

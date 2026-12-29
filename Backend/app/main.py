@@ -23,6 +23,7 @@ from app.modules.accounting.routes import router as accounting_router
 from app.modules.dashboard.routes import router as dashboard_router
 from app.modules.sync.endpoints import router as sync_router
 from app.modules.tracking.routes import router as tracking_router
+from app.modules.shipping.routes import router as shipping_router
 from app.modules.fba.routes import router as fba_router
 from app.integrations.zoho.webhooks import (
     register_webhook_handler,
@@ -212,6 +213,7 @@ app.include_router(accounting_router, prefix=settings.api_prefix)
 app.include_router(dashboard_router, prefix=settings.api_prefix)
 app.include_router(sync_router, prefix=settings.api_prefix)
 app.include_router(tracking_router, prefix=settings.api_prefix)
+app.include_router(shipping_router, prefix=settings.api_prefix)
 app.include_router(fba_router, prefix=settings.api_prefix)
 
 # External webhooks live outside the API prefix so that static

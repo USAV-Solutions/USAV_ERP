@@ -20,7 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AdminOrSalesUser
 from app.core.database import get_db
+from app.integrations.carriers.router import CarrierTrackingRouter, detect_tracking_carrier
 from app.modules.tracking import runner
+from app.modules.tracking.status_mapping import map_scraped_status
 from app.modules.tracking.schemas import (
     AutoProbeIn,
     EligibleCountOut,
@@ -44,6 +46,27 @@ async def eligible_count(
     db: AsyncSession = Depends(get_db),
 ):
     return EligibleCountOut(count=await runner.count_eligible(db))
+
+
+@router.get("/lookup/{tracking_number}")
+async def lookup_tracking(
+    tracking_number: str,
+    _staff: AdminOrSalesUser,
+):
+    """Single live tracking lookup via direct carrier APIs (UPS/FedEx/ShipStation) with lazy fallback."""
+    tn = tracking_number.strip()
+    detected_carrier = detect_tracking_carrier(tn)
+    async with CarrierTrackingRouter() as router_client:
+        res = await router_client.scrape(tn)
+    mapped = map_scraped_status(res.status)
+    return {
+        "tracking_number": tn,
+        "detected_carrier": detected_carrier,
+        "status": res.status,
+        "mapped_shipping_status": mapped.value if mapped is not None else None,
+        "detail": res.detail,
+        "source": res.source,
+    }
 
 
 @router.post(

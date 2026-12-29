@@ -10,8 +10,10 @@ Backend
     - core
     - integrations
       - amazon
+      - carriers
       - ebay
       - ecwid
+      - shipstation
       - walmart
       - zoho
     - models
@@ -27,6 +29,7 @@ Backend
       - organization
       - purchasing
         - schemas
+      - shipping
       - sync
       - tracking
     - repositories

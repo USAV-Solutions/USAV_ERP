@@ -45,6 +45,8 @@ def _browser_env() -> dict[str, str]:
 DELIVERED = "DELIVERED"
 SHIPPING = "SHIPPING"
 PENDING = "PENDING"          # parcelsapp "label created" / pre-transit
+RETURNED = "RETURNED"
+CANCELLED = "CANCELLED"
 NOT_FOUND = "NOT_FOUND"
 UNKNOWN = "UNKNOWN"
 ERROR = "ERROR"
@@ -52,7 +54,7 @@ RATE_LIMITED = "RATE_LIMITED"
 SKIPPED_TBA = "SKIPPED_TBA"
 
 # Statuses safe to persist / stamp ``tracking_last_checked_at`` for.
-PERSISTABLE = frozenset({DELIVERED, SHIPPING, PENDING})
+PERSISTABLE = frozenset({DELIVERED, SHIPPING, PENDING, RETURNED, CANCELLED})
 
 PARCELSAPP_TRACKING_URL = "https://parcelsapp.com/en/tracking/{number}"
 _API_PATH = "/api/v2/parcels"
@@ -76,6 +78,7 @@ _TRANSIT_CODES = {"transit", "pickup", "expired", "undelivered", "alert", "excep
 class ScrapeResult:
     status: str
     detail: str = ""
+    source: str = "parcelsapp"
 
 
 def parcelsapp_url(tracking_number: str) -> str:

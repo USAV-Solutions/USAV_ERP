@@ -199,6 +199,7 @@ export interface OrderDetail {
 
   processing_notes: string | null
   error_message: string | null
+  packing_metadata?: Record<string, unknown> | null
 
   items: OrderItemDetail[]
 

@@ -146,15 +146,20 @@ async def ensure_default_connectors_seeded(
     }
     created_any = False
     for spec in DEFAULT_CONNECTORS:
+        mode = spec["mode"]
+        has_credentials = spec["has_credentials"]
+        if spec["provider_key"] == "shipstation" and settings.shipstation_api_key:
+            mode = "API_PULL"
+            has_credentials = True
         if spec["provider_key"] not in existing:
             conn = IntegrationConnector(
                 organization_id=organization_id,
                 provider_key=spec["provider_key"],
                 display_name=spec["display_name"],
                 category=spec["category"],
-                mode=spec["mode"],
+                mode=mode,
                 is_enabled=True,
-                has_credentials=spec["has_credentials"],
+                has_credentials=has_credentials,
                 capabilities_json=list(spec["capabilities_json"]),
                 config_json=dict(spec["config_json"]),
             )
