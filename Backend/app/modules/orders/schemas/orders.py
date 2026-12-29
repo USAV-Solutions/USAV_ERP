@@ -188,6 +188,7 @@ class OrderDetail(BaseModel):
 
     processing_notes: Optional[str] = None
     error_message: Optional[str] = None
+    packing_metadata: Optional[dict] = None
 
     items: list[OrderItemDetail] = []
 

@@ -1,20 +1,29 @@
 # Backend\app\modules\tracking
 
 ## What This Folder Does
-Server-side, manually-triggered scraping of parcelsapp.com to refresh the
-`shipping_status` of eligible sales orders. Replaces the local
-`scrape_tracking.py` + `SHIPPING_STATUS_CSV` upload round-trip.
+Server-side tracking status refresh for eligible sales orders. Prefers direct
+carrier APIs (`app/integrations/carriers/`):
+1. **UPS Track v1** (`UPS_CLIENT_ID` / `UPS_CLIENT_SECRET` / `UPS_ENV`)
+2. **FedEx Track v1** (`FEDEX_CLIENT_ID` / `FEDEX_CLIENT_SECRET` / `FEDEX_ENV`)
+3. **ShipStation v2 label lookup** (`GET /v2/labels?tracking_number={tn}`,
+   especially for USPS ShipStation labels — **do not** use `GET /v2/tracking`,
+   which returns `401 Unauthorized` on the current ShipStation plan)
+4. **Lazy fallback** to Playwright `parcelsapp.com` scraping (`scraper.py`) —
+   Chromium/Xvfb is only started when a tracking number cannot be resolved by
+   direct carrier APIs.
 
 - `scraper.py` — **headed** Chromium (inside `Xvfb` via `pyvirtualdisplay`) +
   `playwright-stealth`. Intercepts the `/api/v2/parcels` JSON response and
   classifies from that (DOM fallback if the API shape changes). `ScraperProtocol`
   is the test seam; `classify_api()` / `_classify_dom()` are pure and unit-tested.
 - `runner.py` — single-job orchestrator held in module-level state (same pattern
-  as the Zoho bulk-sync job in `app/modules/inventory/routes/zoho.py`). Owns the
-  queue, rate-limit pause, probe-gated resume, and auto-probe loop.
+  as the Zoho bulk-sync job in `app/modules/inventory/routes/zoho.py`). Defaults
+  `_scraper_factory` to `CarrierTrackingRouter`. Uses a `0.1s` courtesy pause for
+  direct API results and only uses the 2–5s anti-bot delay for `parcelsapp`.
 - `status_mapping.py` — `map_scraped_status()`, shared with the
   `SHIPPING_STATUS_CSV` import in `app/modules/orders/routes.py`.
-- `routes.py` — `/api/v1/tracking/*` endpoints (ADMIN or SALES_REP).
+- `routes.py` — `/api/v1/tracking/*` endpoints (ADMIN or SALES_REP), including
+  `GET /api/v1/tracking/lookup/{tracking_number}` for single live lookups.
 
 ## Common Pitfalls
 - **One job at a time, in-memory.** State lives in module globals in the worker

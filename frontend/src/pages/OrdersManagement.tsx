@@ -57,6 +57,7 @@ import {
   CheckCircle,
   Error as ErrorIcon,
   UploadFile,
+  LocalShipping,
 } from '@mui/icons-material'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 
@@ -78,6 +79,7 @@ import type {
 import OrderImportButton from '../components/orders/OrderImportButton'
 import OrderListPanel from '../components/orders/OrderListPanel'
 import OrderItemsPanel from '../components/orders/OrderItemsPanel'
+import BuyLabelDialog from '../components/orders/BuyLabelDialog'
 import OrderSummaryCards from '../components/common/OrderSummaryCards'
 import { useAuth } from '../hooks/useAuth'
 import SearchField from '../components/common/SearchField'
@@ -210,6 +212,7 @@ export default function OrdersManagement() {
 
   // Expanded order rows
   const [expandedOrderId, setExpandedOrderId] = useState<number | null>(null)
+  const [labelOrderId, setLabelOrderId] = useState<number | null>(null)
 
   // Force-sync state
   const [syncingOrderId, setSyncingOrderId] = useState<number | null>(null)
@@ -1189,9 +1192,41 @@ export default function OrdersManagement() {
                           />
                         </TableCell>
                         <TableCell>
-                          <Typography variant="body2">
-                            {order.tracking_number || '—'}
-                          </Typography>
+                          {order.tracking_number ? (
+                            <Stack direction="row" spacing={0.5} alignItems="center">
+                              <Typography variant="body2">
+                                {order.tracking_number}
+                              </Typography>
+                              {hasRole(['ADMIN', 'SALES_REP', 'WAREHOUSE_OP', 'PACKER']) && (
+                                <Tooltip title="Shipping Label">
+                                  <IconButton
+                                    size="small"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      setLabelOrderId(order.id)
+                                    }}
+                                  >
+                                    <LocalShipping fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
+                            </Stack>
+                          ) : hasRole(['ADMIN', 'SALES_REP', 'WAREHOUSE_OP', 'PACKER']) ? (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              startIcon={<LocalShipping fontSize="small" />}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setLabelOrderId(order.id)
+                              }}
+                              sx={{ whiteSpace: 'nowrap' }}
+                            >
+                              Buy Label
+                            </Button>
+                          ) : (
+                            <Typography variant="body2">—</Typography>
+                          )}
                         </TableCell>
                         <TableCell>
                           <Typography variant="body2">
@@ -1250,30 +1285,45 @@ export default function OrdersManagement() {
                             <OrderItemsPanel
                               orderId={order.id}
                               headerAction={
-                                hasRole(['ADMIN']) ? (
-                                  <Stack direction="row" spacing={1}>
+                                <Stack direction="row" spacing={1}>
+                                  {hasRole(['ADMIN', 'SALES_REP', 'WAREHOUSE_OP', 'PACKER']) && (
                                     <Button
                                       size="small"
-                                      variant="outlined"
-                                      startIcon={<NoteAlt />}
+                                      variant="contained"
+                                      startIcon={<LocalShipping />}
                                       onClick={(e) => {
                                         e.stopPropagation()
-                                        openHoldPrompt(order)
+                                        setLabelOrderId(order.id)
                                       }}
                                     >
-                                      Edit Metadata
+                                      {order.tracking_number ? 'Shipping Label' : 'Buy Label'}
                                     </Button>
-                                    <Button
-                                      size="small"
-                                      variant="outlined"
-                                      startIcon={syncingOrderId === order.id ? <CircularProgress size={14} /> : <CloudSync />}
-                                      disabled={syncingOrderId === order.id}
-                                      onClick={(e) => handleForceSync(order.id, e)}
-                                    >
-                                      Zoho Sync
-                                    </Button>
-                                  </Stack>
-                                ) : undefined
+                                  )}
+                                  {hasRole(['ADMIN']) && (
+                                    <>
+                                      <Button
+                                        size="small"
+                                        variant="outlined"
+                                        startIcon={<NoteAlt />}
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          openHoldPrompt(order)
+                                        }}
+                                      >
+                                        Edit Metadata
+                                      </Button>
+                                      <Button
+                                        size="small"
+                                        variant="outlined"
+                                        startIcon={syncingOrderId === order.id ? <CircularProgress size={14} /> : <CloudSync />}
+                                        disabled={syncingOrderId === order.id}
+                                        onClick={(e) => handleForceSync(order.id, e)}
+                                      >
+                                        Zoho Sync
+                                      </Button>
+                                    </>
+                                  )}
+                                </Stack>
                               }
                             />
                           </Collapse>
@@ -1786,6 +1836,11 @@ export default function OrdersManagement() {
           />
         </Stack>
       </HoldActionPromptDialog>
+      <BuyLabelDialog
+        open={labelOrderId !== null}
+        orderId={labelOrderId}
+        onClose={() => setLabelOrderId(null)}
+      />
         </>
       )}
     </Box>

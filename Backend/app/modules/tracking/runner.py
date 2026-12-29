@@ -32,6 +32,7 @@ from app.core.config import settings
 from app.core.database import async_session_factory
 from app.models.entities import ZohoSyncStatus
 from app.modules.orders.models import Order, OrderFulfillmentChannel, ShippingStatus
+from app.integrations.carriers.router import CarrierTrackingRouter
 from app.modules.tracking.scraper import (
     ERROR,
     PERSISTABLE,
@@ -145,7 +146,7 @@ _LAST_JOB: TrackingJobState | None = None
 _CURRENT_TASK: asyncio.Task | None = None
 
 # Seam for tests — overridden with a fake that yields scripted ScrapeResults.
-_scraper_factory = TrackingScraper
+_scraper_factory = CarrierTrackingRouter
 
 
 def set_scraper_factory(factory) -> None:
@@ -311,7 +312,10 @@ async def _process(job: TrackingJobState) -> None:
                 await _apply_result(item, result)
                 _count(job, result.status)
                 job.cursor += 1
-                await asyncio.sleep(random.uniform(min_delay, max_delay))
+                if getattr(result, "source", "parcelsapp") != "parcelsapp":
+                    await asyncio.sleep(0.1)
+                else:
+                    await asyncio.sleep(random.uniform(min_delay, max_delay))
 
         job.status = STATUS_ABORTED if job.cancel_requested else STATUS_COMPLETED
         job.finished_at = _utcnow()
